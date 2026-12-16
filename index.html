@@ -1681,6 +1681,8 @@ const raidLimit=30;
 const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
   const limits = {passive:18, hostile:9}, max = limits.passive + raidLimit;
   const species = {
+    skate:     {r:.48,h:.86,hp:10,color:0x50ebff,back:.64,front:.65,span:.83,hostile:true,air:true},
+    flare:     {r:.46,h:.98,hp:14,color:0xff9f28,back:.43,front:.46,span:.69,hostile:true,air:true},
     warden:    {r:.88,h:3.63,hp:180,color:0xff7936,back:.72,front:.92,hostile:true},
     cow:       {r:.46,h:1.43,hp:12,sound:'moo',  color:0x815439,back:.72,front:1.02},
     sheep:     {r:.44,h:1.28,hp:8, sound:'baa',  color:0xf0f0dd,back:.63,front:.86},
@@ -1769,7 +1771,103 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
         part('leg',x*a,y,z*b,[[0,-(y-2)/2,0,w,y-2,w,coat],[0,1-y,.1,w,2,w+.2,feet]],a*b);
       }
     }
-    if(type==='warden'){
+    if(type==='skate'){
+      // Night ray. The bright edge wraps around the leading spar so the
+      // warning silhouette still reads when the ray banks overhead.
+      const abyss=0x100f27,indigo=0x202058,navy=0x293881,royal=0x375ccd,
+        ice=0x569bff,aqua=0x19eaff,mint=0x9ffffd,reef=0x108cb7;
+      const mantle=[
+        [0,7.3,-.4,14,5.6,11.8,indigo],[0,9.3,-.4,10,3.8,11,navy],
+        [0,6.6,-6.8,9.3,4,4.2,navy],[0,5.6,1,10.8,5.2,11.7,navy],
+        [0,3.4,1.8,7.8,2.7,9,royal],[0,2,2.3,4.8,1.1,6.4,reef],
+        [0,7.4,5.6,12.6,5.3,4.2,abyss],[0,4.6,5.8,8,2.4,3.7,indigo],
+        [0,5.3,7.7,7.8,1.15,.85,abyss],[0,6.2,8,3.1,1.6,1.45,navy],
+        [0,8.3,7.4,1.7,2.8,1.4,royal],[0,10.1,4.7,3,2,5.1,royal],
+        [0,11.9,-2.5,2.4,2.5,6.5,royal],[0,13.2,-4.2,1.4,2,4.5,ice]
+      ];
+      const marks=[[0,10.2,7.4,1.2,1.6,.47,aqua],[0,1.4,2.5,1.6,.32,4.2,aqua]];
+      for(const k of [-1,1]){
+        mantle.push([k*4.5,9.9,5.5,5,1.9,5.2,navy],[k*2.35,9.1,6.6,2.9,1.4,3.3,indigo],
+          [k*6,7,3.8,2.8,3.9,5.9,navy],[k*6.8,9,1.2,2.4,4.8,7.1,royal],
+          [k*7.9,11.3,-.2,1.4,3.4,5.8,ice],[k*8.6,12.9,-1.7,1,1.8,3.4,royal],
+          [k*4.8,5.2,7.2,1.8,2.6,2.1,ice],[k*4.5,3.9,8.2,1.1,2.4,2,mint],
+          [k*4.3,3,9.4,.74,1.6,1.9,eye],[k*6.4,5.7,-2.1,1.9,3.3,8.6,navy]);
+        marks.push([k*3.1,7.32,7.89,3.8,1.8,.56,aqua],[k*4.62,8.3,7.86,2.37,1.1,.55,aqua],
+          [k*2.6,7.48,8.22,1.26,1.45,.22,eye],[k*7.5,7.5,4.95,.36,1.53,2.4,aqua],
+          [k*5.2,4.75,.4,.47,1.1,5.2,reef],[k*3,11.25,-2.5,1,.28,5.5,aqua]);
+        for(let i=0;i<3;i++)marks.push([k*(3.93-i*.43),2.75,3-i*2.35,.8,1.15,.85,aqua]);
+        part('fin',k*5.5,8,0,[
+          [k*2.6,0,-1.5,6.1,3.75,12,indigo],[k*3.7,.3,2,5.6,3.6,5.6,royal],
+          [k*4.4,.2,-6.4,2.9,2,7,navy],[k*5.5,0,-10,1.3,1.1,3,indigo],
+          [k*8.2,.7,-.9,5.7,2.8,10.6,navy],[k*8.6,1.4,2.2,4.9,2.3,4.4,ice],
+          [k*9.3,.57,-6.8,3.3,1.96,5.4,indigo],[k*10.4,.4,-9,1.5,1.25,4,indigo],
+          [k*12.7,1.35,-1.3,4.5,2.4,8.4,royal],[k*13.9,1.05,-5.7,2.4,1.7,6,navy],
+          [k*15.7,1,-2.3,3.3,1.94,6.6,navy],[k*17.6,.5,-4,2.5,1.5,5.5,royal]
+        ],k);
+        part('fin',k*5.5,8,0,[
+          [k*4,.42,4.9,3.9,1.02,.52,reef],[k*7.85,1.1,4.42,4,1.13,.53,aqua],
+          [k*11.4,1.78,3.1,3.6,1.25,.84,mint],[k*14.15,1.69,1.14,2.25,1.2,4.2,aqua],
+          [k*16.5,1.24,.94,2.8,1,.87,aqua],[k*18.6,.57,-1,1.54,1.1,3.7,aqua],
+          [k*19.1,.05,-4.3,1.35,1,3.2,mint],[k*9.05,.55,-4.4,1.32,3.24,2.82,reef],
+          [k*10.2,.51,-6.2,1.1,2.34,2.26,aqua],[k*5.33,.2,-7,1.2,2.3,1.4,aqua]
+        ],k,true);
+      }
+      part('body',0,0,0,mantle); part('body',0,0,0,marks,0,true);
+      part('sting',0,7,-7,[[0,0,-2.8,4,2.9,7,indigo],[0,.44,-8.5,2.3,1.95,6.5,royal],
+        [0,.8,-12.1,4.3,1.6,3.5,indigo],[0,.92,-14.5,2,1.44,2.7,navy]]);
+      part('sting',0,7,-7,[[0,0,-5,4.4,3.2,1,aqua],[0,.65,-10.7,2.6,2.3,1,reef],
+        [-2,.87,-14,1.17,1.65,4,aqua],[2,.87,-14,1.17,1.65,4,aqua],[0,1,-16.4,1.2,1.1,3,mint]],0,true);
+    }else if(type==='flare'){
+      // Cinder moth. Separate upper and lower wings, and a single luminous
+      // furnace eye set into a stepped charcoal shell.
+      const basalt=0x171328,obsidian=0x2d2642,copper=0xaa5033,bronze=0xea8b3c,
+        lava=0xff4816,amber=0xff9525,sun=0xffdf74,core=0xfff6ba,
+        soot=0x421735,wine=0x801931,red=0xd22537,blaze=0xff6916,gold=0xffbd22;
+      const shellParts=[
+        [0,8.5,.1,10.9,10.4,9.4,basalt],[0,8,-2.4,8,8,8,obsidian],
+        [0,5.3,-2.5,6.8,5.7,6.6,soot],[0,2,-3.3,4.6,3,4.8,wine],
+        [0,8.3,4,13.2,6.5,2.3,copper],[0,8.3,4,8.3,10.7,2.46,bronze],
+        [0,8.3,5.25,11.8,5.3,1.2,basalt],[0,8.3,5.25,6.5,9.6,1.3,basalt],
+        [0,12.5,.4,7.9,3.5,7.3,wine],[0,14.4,-.1,4.4,2.5,5.4,red],
+        [0,13.3,5.7,2.5,2,1.8,copper],[0,3.2,5.2,3.6,2.4,2.4,bronze]
+      ];
+      const fire=[[0,7.5,-6.55,3.2,3.4,.53,lava],[0,2.5,-3.15,5,1.16,5.6,amber],
+        [0,1.3,-3.25,2.4,2.6,2.6,gold],[0,14.6,2.7,2.08,3.5,.82,lava],
+        [0,16.9,2,1.17,2,1.3,amber],[0,13.6,6.7,1,1,.45,sun]];
+      for(const k of [-1,1]){
+        shellParts.push([k*5.6,7,1.4,2.4,7.3,4.8,obsidian],[k*6.5,9,2.55,2.2,5.6,4.5,soot],
+          [k*3.8,12,3,3.9,2.3,5.3,soot],[k*5.5,13.2,2.4,2.45,3.3,4,bronze],
+          [k*6.36,15,1.5,1.33,2.28,3.25,gold],[k*4.7,4.3,2,3.2,3,3.1,wine],
+          [k*5.1,2.8,3.5,1.83,2.65,3,bronze],[k*4.5,1.5,5,1.34,1.94,2.13,gold]);
+        fire.push([k*6.91,8.4,2.6,1.53,1.08,4.7,lava],[k*5.55,11.88,4.7,1.6,.66,1.4,amber]);
+        part('plume',k*5.45,9.8,-1,[
+          [k*2.6,1,-1.3,5.8,4.5,3.5,soot],[k*5.41,3,-2,4.6,6.5,3.5,wine],
+          [k*8.47,5.4,-2.5,4.4,6.5,3.2,red],[k*11.15,7.5,-3,3.25,6.4,2.53,wine],
+          [k*12.6,10.4,-3.6,2,5.1,1.91,red],[k*6.06,5.51,-1,3.3,4.8,2,red],
+          [k*8.12,8.6,-2,2.32,5.3,1.8,blaze],[k*3.25,3.33,-.77,2.5,4.4,2.3,red],
+          [k*5.28,2.76,-.15,3.3,2.9,1,basalt],[k*8.7,5.44,-.64,4,3.2,.95,soot]
+        ],k);
+        part('plume',k*5.45,9.8,-1,[
+          [k*3.66,5.1,-.48,1.65,2.58,2.4,lava],[k*5.5,7.07,-1,2.25,3.8,2.42,amber],
+          [k*7.63,10.24,-1.67,1.99,4.9,2.56,gold],[k*8.16,12.89,-1.8,.95,2.1,1.72,sun],
+          [k*11.12,8.56,-1.87,1.87,4.4,1.4,lava],[k*12.92,12.1,-3,1.63,3.9,1.67,amber],
+          [k*5.22,2.74,.56,1.3,1.24,.56,amber],[k*8.65,5.33,-.04,1.9,1.66,.61,sun],
+          [k*8.8,5.45,-4.17,1.8,1.91,.54,amber]
+        ],k,true);
+        part('fan',k*4.6,6,-2,[
+          [k*3,-.1,-.7,6,3.3,3.14,soot],[k*6.7,-1.28,-1.8,5,3.08,2.76,wine],
+          [k*9.93,-2.4,-2.6,3.3,2.24,2.6,red],[k*6.11,-3.14,-2,2.5,3.87,2.4,red],
+          [k*3.86,-1.26,.4,3,2,.56,lava],[k*6.1,-3.44,-.68,1.4,4.24,.65,gold],
+          [k*9.92,-2.88,-1.32,2.5,1.5,.8,amber],[k*12,-3.09,-2,1.72,1.15,1.73,gold]
+        ],k);
+      }
+      part('body',0,0,0,shellParts); part('body',0,0,0,fire,0,true);
+      part('heart',0,8.3,5.8,[
+        [0,0,0,9.3,3.5,.86,lava],[0,0,0,5.3,7.4,.93,lava],
+        [0,0,.4,7.5,2.7,.82,gold],[0,0,.45,4.1,6.4,.91,amber],
+        [0,0,.8,3.1,5.6,.9,sun],[0,0,1.1,1.56,4.3,.81,core],[0,0,1.44,.81,3.3,.45,eye]
+      ],0,true);
+    }else if(type==='warden'){
       // Rift warden. Paired parts share pivots so the luminous seams follow
       // the stone plates through each stomp and the overhead slam.
       const basalt=0x171328, obsidian=0x2d2642, slate=0x463c5b, ash=0x685979,
@@ -1946,14 +2044,19 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
     for(const m of mobs){
       if(!models[m.type])makeModel(m.type);
       const pulse=m.fuse>0 && Math.sin(m.fuse*23)>0;
-      const base=.016+.984*Math.pow(Math.max(0,lightAt(m.x,m.y+m.height*.72,m.z))/15,1.52);
+      const base=Math.max(m.air?.34:0,.016+.984*Math.pow(Math.max(0,lightAt(m.x,m.y+m.height*.72,m.z))/15,1.52));
       const wave=Math.sin(m.step)*m.walk;
       actor.position.set(m.x,m.y+.04*Math.abs(wave),m.z);
-      actor.rotation.y=m.angle;
+      actor.rotation.set(m.tilt||0,m.angle,m.bank||0,'YXZ');
       actor.scale.setScalar((m.fuse>0?1+.21*(1-m.fuse/1.5):1)/16);
       actor.updateMatrix();
       if(m.flash>0)tint.setRGB(1.7,.14,.12);
       else if(m.frozen>0)tint.setRGB(.2,1.5,2.7);
+      else if(m.air&&m.windup>0){
+        const k=.74+.48*Math.sin(m.age*23);
+        if(m.type==='skate')tint.setRGB(base,base+k,base+2*k);
+        else tint.setRGB(base+2*k,base+k,base);
+      }
       else if(pulse)tint.setRGB(5,2.4,.95);
       else tint.setRGB(base,base,base);
       for(const p of models[m.type]){
@@ -1961,6 +2064,29 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
         limb.rotation.set(0,0,0);
         if(p.motion==='leg')limb.rotation.x=p.swing*wave*.58;
         if(p.motion==='arm')limb.rotation.x=-1.24+p.swing*(.17*wave+.1);
+        if(p.motion==='fin'||p.motion==='sting'){
+          // Keep the wings raised for the first instant of the dive,
+          // then sweep them back in a fast downstroke.
+          const dash=m.dash||0, charge=m.windup>0?1-m.windup/.85:Math.max(0,(dash-.62)/.15);
+          const dive=Math.min(1,dash*3)*(1-charge), beat=m.frozen>0?0:Math.sin(m.age*8.6);
+          if(p.motion==='fin'){
+            limb.rotation.z=p.swing*((.11+.36*beat)*(1-charge-dive)+.93*charge-.16*dive);
+            limb.rotation.y=p.swing*(.13*charge+.69*dive);
+          }else{
+            limb.rotation.y=m.frozen>0?0:.21*Math.sin(m.age*5.3)*(1-dive);
+            limb.rotation.x=.16*beat-.06+.42*charge;
+          }
+        }
+        if(p.motion==='plume'||p.motion==='fan'||p.motion==='heart'){
+          const dash=m.dash||0,charge=m.windup>0?1-m.windup/1.15:Math.max(0,(dash-.33)/.1);
+          const kick=Math.min(1,(dash/.33)**2)*(1-charge);
+          const upper=p.motion==='plume',beat=m.frozen>0?0:Math.sin(m.age*15+(upper?0:-1.22));
+          if(p.motion==='heart')limb.position.z+=.17+.13*beat+charge*1.52;
+          else{
+            limb.rotation.y=p.swing*(.23+.46*beat*(1-charge)+.71*kick-.4*charge);
+            limb.rotation.z=p.swing*(upper?.12*beat+.34*charge-.45*kick:.19*beat-.55*charge+.33*kick);
+          }
+        }
         if(p.motion==='stomp'){
           limb.rotation.x=p.swing*wave*.29;
           limb.position.y+=Math.max(0,p.swing*wave)*1.6;
@@ -1982,10 +2108,12 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
         b.setMatrixAt(b.count,matrix.multiplyMatrices(actor.matrix,limb.matrix));
         b.setColorAt(b.count++,p.glow?warm:tint);
       }
-      if(m.grounded&&isSolid(getBlock(m.x,m.y-.05,m.z))){
+      let floor=Math.floor(m.y+.001);
+      if(m.air)while(floor>m.y-9&&!isSolid(getBlock(m.x,floor-1,m.z)))floor--;
+      if((m.grounded||m.air)&&isSolid(getBlock(m.x,floor-1,m.z))){
         limb.rotation.set(-Math.PI/2,m.angle,0,'YXZ');
-        limb.position.set(m.x,Math.round(m.y)+.015,m.z);
-        limb.scale.set(m.radius*1.3,species[m.type].back*1.17,1);
+        limb.position.set(m.x,floor+.015,m.z);
+        limb.scale.set(m.radius*(m.air?2.12:1.3),species[m.type].back*1.17,1);
         limb.updateMatrix(); shade.setMatrixAt(shade.count++,limb.matrix);
         limb.scale.setScalar(1);
       }
@@ -2010,6 +2138,8 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
     const m={x,y,z,angle,type,radius:t.r,height:t.h,hp:t.hp,maxHP:t.hp,hostile:!!t.hostile,
       vx:0,vy:0,vz:0,grounded:true,flash:0,flee:0,walk:0,look:0,
       step:0,age:Math.random()*6,rest:1+Math.random()*5,fuse:0,contact:0,burn:0,goal:null};
+    if(t.air)Object.assign(m,{air:true,grounded:false,orbit:Math.random()<.5?-1:1,
+      tilt:0,bank:0,dash:0,windup:0,charge:1.6+Math.random(),aim:new THREE.Vector3()});
     mobs.push(m);
     if(!m.hostile&&!visiting()){
       const c=chunkAt(x,z);
@@ -2088,6 +2218,13 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
     if(hostileCount>=limits.hostile)return;
     const outside=skyAt(player.x,player.y+1,player.z)>=12;
     if(outside&&daylight>.42&&hostileCount>=3)return;
+    if(outside&&daylight<.32&&Math.random()<.29){
+      const p=airArrival(Math.random()*Math.PI*2,player);
+      if(p&&lightAt(p.x,p.y,p.z)<=5&&skyAt(p.x,p.y,p.z)>=12){
+        spawn(Math.random()<.7?'skate':'flare',p.x,p.y,p.z,Math.atan2(player.x-p.x,player.z-p.z));
+        return;
+      }
+    }
     const type=Math.random()<.17?'cinderbug':'zombie';
     for(let i=0;i<18;i++){
       const a=Math.random()*Math.PI*2,r=11+Math.random()*17;
@@ -2112,7 +2249,7 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
       if(dist2(m,origin.x,origin.z)>(maxDist+1.4)**2)continue;
       // Slab intersection with the oriented bounds, including the snout.
       const s=Math.sin(m.angle),c=Math.cos(m.angle),x=origin.x-m.x,z=origin.z-m.z;
-      const t=species[m.type],r=m.radius+(m.type==='warden'?.34:m.type==='zombie'?.09:.02);
+      const t=species[m.type],r=t.span||m.radius+(m.type==='warden'?.34:m.type==='zombie'?.09:.02);
       let a=0,b=maxDist;
       for(const [o,d,l,h] of [
         [x*c-z*s,dir.x*c-dir.z*s,-r,r],[origin.y-m.y,dir.y,0,m.height],
@@ -2157,9 +2294,91 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
     burst(m.x,m.y+m.height*.6,m.z,0xe85242,6);
     if(m.hp<=0){die(m);return;}
     if(m.type==='warden')return;
+    if(m.air&&m.dash>0){m.dash=0;m.charge=Math.max(1.6,m.charge)}
     const attacker=nearestPlayer(m),v=Math.atan2(m.x-attacker.x,m.z-attacker.z);
     m.vx=Math.sin(v)*6.8; m.vz=Math.cos(v)*6.8; m.vy=4.8;
     if(!m.hostile){m.flee=2.8;m.goal=null;}
+  }
+  // Both fliers commit to the target's position at the start of the tell.
+  // Ground collision still uses the same swept steps as the player.
+  function advanceFlight(m,dt,victim,dx,dy,dz,d){
+    const ranged=m.type==='flare',ease=Math.min(1,dt*6);
+    const ux=d>.001?dx/d:Math.sin(m.angle),uz=d>.001?dz/d:Math.cos(m.angle),mid=m.y+m.height*.55;
+    m.charge-=dt;
+    if(m.windup>0){
+      m.windup=Math.max(0,m.windup-dt);
+      if(!m.windup){
+        const pos=centerOf(m),dir=m.aim.clone().sub(pos).normalize();
+        sound('whoosh',m.x,mid,m.z);
+        m.charge=(ranged?4.1:3.3)+Math.random()*.8;
+        m.orbit*=-1;
+        if(ranged){
+          hostileShots.push({pos,dir,speed:9.5,remaining:23,color:0xff5322,size:.23});
+          m.dash=.43;m.vx=-dir.x*3;m.vy=1.6;m.vz=-dir.z*3;
+        }else{
+          m.dash=.77;m.vx=dir.x*15;m.vy=dir.y*15;m.vz=dir.z*15;
+          m.angle=Math.atan2(dir.x,dir.z);
+        }
+      }
+    }else if(m.dash<=0&&m.charge<=0&&d>2.6&&d<(ranged?14:9)&&Math.abs(dy)<7&&victim.hp>0){
+      m.aim.set(victim.x,victim.y+1,victim.z);
+      const ray=m.aim.clone().sub(centerOf(m)),dist=ray.length();
+      if(!cast(centerOf(m),ray.normalize(),dist,true)){
+        m.windup=ranged?1.15:.85;
+        sound(m.type,m.x,mid,m.z);
+      }
+    }
+
+    if(m.dash>0){
+      const vx=m.vx,vy=m.vy,vz=m.vz;
+      m.dash=Math.max(0,m.dash-dt);
+      m.bank*=1-ease;
+      m.tilt+=((ranged?-.28:-Math.atan2(vy,Math.hypot(vx,vz)))-m.tilt)*ease;
+      moveBody(m,dt);
+      if(!ranged){
+        for(const b of partyBodies()){
+          if(b.hp<=0||Math.abs(m.y+.43-b.y-.9)>1.1||dist2(m,b.x,b.z)>1.04||!clearLine(m.x,m.y+.43,m.z,b))continue;
+          harm(b,3);m.dash=0;break;
+        }
+        if(vx!==m.vx||vy!==m.vy||vz!==m.vz||getBlock(m.x,m.y,m.z)===8)m.dash=0;
+        if(!m.dash){m.vx*=.3;m.vz*=.3;m.vy=4.8}
+      }
+      return;
+    }
+    const facingX=m.windup?m.aim.x-m.x:ux,facingZ=m.windup?m.aim.z-m.z:uz;
+    const turn=Math.atan2(facingX,facingZ)-m.angle;
+    const angle=Math.atan2(Math.sin(turn),Math.cos(turn));
+    m.angle+=angle*ease;
+    const ring=ranged?9:6.2,speed=ranged?4.6:5.7;
+    const radial=Math.max(-speed,Math.min(speed,(d-ring)*1.48));
+    const drift=m.orbit*(ranged?2.45:3.05);
+    let vx=ux*radial+uz*drift,vz=uz*radial-ux*drift;
+    const level=Math.min(98,victim.y+(ranged?3.7:3.1)+.46*Math.sin(m.age*2.7));
+    let vy=Math.max(-4.4,Math.min(5,(level-m.y)*2.8));
+    for(const o of mobs)if(o!==m&&o.air&&Math.abs(o.y-m.y)<1.6){
+      const dist=Math.sqrt(dist2(o,m.x,m.z));
+      if(dist>0&&dist<2.8){
+        const push=(2.8-dist)*2.2/dist;
+        vx+=(m.x-o.x)*push;vz+=(m.z-o.z)*push;
+      }
+    }
+    // Climb before reaching trunks and ledges. Under a roof, slide around
+    // the obstruction. Keep moving closer if a branch hides the target.
+    if(!clearLine(m.x,mid,m.z,victim)){vx+=ux*3;vz+=uz*3}
+    const ahead=1.25/Math.max(1,Math.hypot(vx,vz)),x=m.x+vx*ahead,z=m.z+vz*ahead;
+    if(isSolid(getBlock(x,m.y,z))||isSolid(getBlock(x,m.y+m.height,z))){
+      if(!isSolid(getBlock(m.x,m.y+m.height+.65,m.z)))vy=5.5;
+      else {vx=uz*m.orbit*3;vz=-ux*m.orbit*3}
+    }
+    if(getBlock(m.x,m.y-.3,m.z)===8)vy=4.5;
+    if(m.windup>0){vx=vz=vy=0}
+    const steer=m.flash>0?dt*2.5:m.windup>0?Math.min(1,dt*14):ease;
+    m.vx+=(vx-m.vx)*steer;m.vy+=(vy-m.vy)*steer;m.vz+=(vz-m.vz)*steer;
+    m.bank+=(Math.max(-.46,Math.min(.46,-angle*.48+(m.windup?0:.1*m.orbit)))-m.bank)*ease;
+    const tilt=m.windup?Math.atan2(mid-m.aim.y,Math.hypot(facingX,facingZ)):.1-.052*m.vy;
+    m.tilt+=(tilt-m.tilt)*ease;
+    m.walk=Math.min(1,Math.hypot(m.vx,m.vz)/speed);
+    moveBody(m,dt);
   }
   function advance(m,dt){
     const victim=nearestPlayer(m);
@@ -2177,11 +2396,13 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
       }
     }
     if(m.frozen>0){
+      if(m.air){m.dash=m.windup=m.bank=m.tilt=0;m.charge=Math.max(m.charge,1.4)}
       m.frozen-=dt;m.vx=m.vz=0;m.vy=Math.max(-27,m.vy-dt*22);
       moveBody(m,dt);m.walk=0;
       if(Math.random()<dt*4)burst(m.x,m.y+.75,m.z,0x83ddff,1,true);
       return;
     }
+    if(m.air){advanceFlight(m,dt,victim,dx,dy,dz,d);return}
     let speed=0,want=m.angle,jump=0;
     if(m.fuse>0){
       m.fuse-=dt;
@@ -3255,6 +3476,7 @@ function initAudio(){
   }catch{muted=true}
 }
 const sounds={
+  skate:['triangle',1220,310,.69,.19],flare:['sine',255,970,1,.22],
   whoosh:['noise',330,2300,.33,.13],frost:['noise',4800,1000,.37,.11],thunder:['noise',1350,60,.55,.25],
   step:['noise',300,90,.105,.079],place:['triangle',162,63,.12,.17],
   break:['noise',2100,180,.21,.17],take:['sine',529,920,.086,.055],hurt:['sawtooth',166,41,.26,.061],
@@ -4007,7 +4229,7 @@ const spells=[
 const spellKey=combo=>[...combo].sort().join('');
 const byCombo=new Map(spells.map(s=>[spellKey(s.combo),s]));
 let formula='QQQ',current=spells[0],orbColors=[],firing=false,castLock=0;
-const missiles=[],fields=[],damageText=[];
+const missiles=[],hostileShots=[],fields=[],damageText=[];
 const centerOf=m=>new THREE.Vector3(m.x,m.y+m.height*.55,m.z);
 const nearbyMobs=(point,radius)=>mobs.filter(m=>m.hp>0&&centerOf(m).distanceTo(point)<=radius)
   .sort((a,b)=>centerOf(a).distanceToSquared(point)-centerOf(b).distanceToSquared(point));
@@ -4157,7 +4379,41 @@ function performCast(s,point,source,caster,colors){
   const speed={fire:27,ice:36,magma:19,vortex:22}[kind];
   shoot(s,source,point,speed,kind==='magma'?.43:.325);
 }
+// Enemy fire is intercepted by cover and never invokes the player's
+// terrain destruction or loot logic. The host resolves the first contact.
+const emberRay=new THREE.Ray(),emberBox=new THREE.Box3(),emberHit=new THREE.Vector3();
+function advanceEmbers(dt){
+  for(let i=hostileShots.length-1;i>=0;i--){
+    const shot=hostileShots[i],{pos,dir,color,size}=shot;
+    const step=Math.min(shot.remaining,shot.speed*dt),block=cast(pos,dir,step,true);
+    let target=null,travel=block?.dist??step;
+    emberRay.set(pos,dir);
+    for(const b of partyBodies()){
+      if(b.hp<=0)continue;
+      const r=b.radius+size*.7;
+      emberBox.min.set(b.x-r,b.y-.1,b.z-r);
+      emberBox.max.set(b.x+r,b.y+b.height+.1,b.z+r);
+      if(emberBox.containsPoint(pos)){target=b;travel=0;break}
+      if(!emberRay.intersectBox(emberBox,emberHit))continue;
+      const dist=pos.distanceTo(emberHit);
+      if(dist<travel){target=b;travel=dist}
+    }
+    pos.addScaledVector(dir,travel);shot.remaining-=travel;
+    if(target||block||shot.remaining<=.001){
+      hostileShots.splice(i,1);
+      if(target)harm(target,4);
+      spellFX.impact(pos,'fire',color,1.05);sound('break',pos.x,pos.y,pos.z);
+    }else spellFX.fly(pos,dir,'fire',color,size,dt);
+  }
+}
 function advanceMagic(dt){
+  if(!visiting())advanceEmbers(dt);
+  for(const m of mobs)if(m.air&&m.windup>0&&!(m.frozen>0)){
+    const ranged=m.type==='flare',strength=1-m.windup/(ranged?1.15:.85);
+    const dir=new THREE.Vector3(Math.sin(m.angle),-Math.sin(m.tilt),Math.cos(m.angle)).normalize();
+    const p=centerOf(m).addScaledVector(dir,ranged?.62:.77);
+    spellFX.fly(p,dir,ranged?'fire':'ice',ranged?0xff5322:0x42ebff,.06+strength*.17,dt);
+  }
   for(const s of spells)s.left=Math.max(0,s.left-dt);
   castPhase=Math.max(0,castPhase-dt/.42);castLock=Math.max(0,castLock-dt);
   if(firing)castMagic();
@@ -4207,7 +4463,7 @@ function advanceMagic(dt){
   spellFX.update(dt);updateRecovery();
 }
 function clearMagic(){
-  missiles.length=fields.length=0;castPhase=castLock=0;firing=false;
+  missiles.length=hostileShots.length=fields.length=0;castPhase=castLock=0;firing=false;
   for(const d of damageText)d.el.remove();
   damageText.length=0;spellFX.clear();
   for(const s of spells)s.left=0;
@@ -4436,6 +4692,7 @@ function startRaid(){
   prepareWave();
 }
 function endRaid(){
+  hostileShots.length=0;
   for(let i=mobs.length-1;i>=0;i--)if(mobs[i].raid)mobs.splice(i,1);
   raid.active=false;raid.phase='off';raid.pending=0;
   $('hud').classList.remove('raid');$('raidHud').hidden=true;
@@ -4443,6 +4700,7 @@ function endRaid(){
 }
 function waveSize(){return Math.ceil((4+2*raid.wave)*(1+.55*(partyBodies().length-1)))}
 function prepareWave(){
+  hostileShots.length=0;
   raid.wave++;
   const wait=raid.wave%5===0?25:20;
   Object.assign(raid,{phase:'preparing',total:waveSize(),time:wait,duration:wait,pending:0,refresh:0,blocked:false,boost:false});
@@ -4491,22 +4749,41 @@ function arrival(angle,big,player){
   }
   return null;
 }
+// Look for an empty column on the approach ring with a clear line to
+// the party. Use a ground spawn if a cave doesn't have enough headroom.
+function airArrival(angle,focus){
+  for(let i=0;i<24;i++){
+    const a=angle+(i%2?-1:1)*Math.ceil(i/2)*.26,d=11+(i*3%5);
+    const x=Math.floor(focus.x+d*Math.sin(a))+.5,z=Math.floor(focus.z+d*Math.cos(a))+.5;
+    if(!chunkAt(x,z)?.ready)continue;
+    for(let k=0;k<4;k++){
+      const y=Math.floor(focus.y)+3+k;
+      if(y<2||y>99||getBlock(x,y-1,z)||getBlock(x,y,z)||getBlock(x,y+1,z))continue;
+      if(mobs.some(m=>Math.abs(m.y-y)<1.9&&Math.hypot(m.x-x,m.z-z)<2.9))continue;
+      const from=new THREE.Vector3(x,y+.5,z),line=centerOf(focus).sub(from),len=line.length();
+      if(!cast(from,line.normalize(),len,true))return {x,y,z};
+    }
+  }
+  return null;
+}
 function addRaider(){
   const index=raid.total-raid.pending,boss=index===0&&raid.wave%5===0;
   // Beyond the live cap, successive reinforcements still surround the player.
   const a=raid.heading+index*(raid.total>raidLimit?2.39996323:Math.PI*2/raid.total);
   const living=partyBodies().filter(p=>p.hp>0);
   const focus=living[index%living.length]||player;
-  const spot=arrival(a,boss,focus);
+  const air=boss?null:index%6===0?'skate':raid.wave>=2&&index%6===2?'flare':null;
+  const high=air&&airArrival(a,focus);
+  const spot=high||arrival(a,boss,focus);
   if(!spot)return false;
   const {x,y,z}=spot;
-  const type=boss?'warden':raid.wave>=2&&index%5===3?'cinderbug':'zombie';
+  const type=high?air:boss?'warden':raid.wave>=2&&index%5===3?'cinderbug':'zombie';
   const m=spawnRaidMob(type,x,y,z,Math.atan2(focus.x-x,focus.z-z));
   const hp=boss?Math.round((180+20*(raid.wave-5))*(1+.55*(partyBodies().length-1))):m.hp+Math.floor((raid.wave-1)/2);
   Object.assign(m,{raid:true,summoned:true,hp,maxHP:hp,stuck:0,best:Infinity,
     stride:(boss?1.92:type==='zombie'?2.37:2.72)+Math.min(1.25,raid.wave*.048),
-    windup:0,recovery:0,charge:2.5});
-  burst(x,y+.4,z,boss?0xff9337:0xce5fff,boss?28:9,true);
+    windup:0,recovery:0,charge:m.air&&raid.wave===1?1.65:2.5});
+  burst(x,y+.4,z,high?(air==='skate'?0x50ebff:0xff9f28):boss?0xff9337:0xce5fff,boss?28:9,true);
   raid.pending--;return true;
 }
 function updateRaid(dt){
@@ -4531,16 +4808,17 @@ function updateRaid(dt){
 function regroup(m,dt,d,dy){
   const bad=d>36||Math.abs(dy)>25||!chunkAt(m.x,m.z)?.ready||m.y<-3;
   const range=Math.hypot(d,dy);
-  if(range<2||range<m.best-.7||m.windup>0||m.frozen>0||m.fuse>0){
+  if(range<2||range<m.best-.7||m.windup>0||m.dash>0||m.frozen>0||m.fuse>0){
     m.stuck=0;m.best=range;
   }else m.stuck+=dt;
   if(!bad&&m.stuck<6)return false;
   if((m.retry=(m.retry||0)-dt)>0)return bad;
-  const p=arrival(Math.random()*Math.PI*2,m.type==='warden',nearestPlayer(m));
+  const a=Math.random()*Math.PI*2,focus=nearestPlayer(m);
+  const p=(m.air&&airArrival(a,focus))||arrival(a,m.type==='warden',focus);
   if(!p){m.retry=.95;return bad}
   if(m.type==='warden')warning.visible=false;
   Object.assign(m,p,{stuck:0,best:Infinity,vx:0,vy:0,vz:0,windup:0,fuse:0,charge:1.6,
-    angle:Math.atan2(player.x-p.x,player.z-p.z)});
+    dash:0,angle:Math.atan2(focus.x-p.x,focus.z-p.z)});
   burst(p.x,p.y+.5,p.z,0xcc6bff,10,true);return true;
 }
 
@@ -4599,14 +4877,22 @@ function drawRadar(foes){
   circle(80,80,74,'#181529c9','#1b1323',6);circle(80,80,73,null,'#dca961',2);
   circle(80,80,34,null,'#fce5b52b');
   c.beginPath();c.moveTo(80,80);c.arc(80,80,72,-2.36,-.78);c.fillStyle='#ffe0b11c';c.fill();
-  function dot(x,z,r,color){
+  function dot(x,z,r,color,flyer){
     const dx=x-player.x,dz=z-player.z,d=Math.max(.01,Math.hypot(dx,dz));
     const s=Math.min(65,14+d*2.67)/d;
-    circle(80+(dx*cos-dz*sin)*s,80+(dx*sin+dz*cos)*s,r,color,'#281328');
+    const u=80+(dx*cos-dz*sin)*s,v=80+(dx*sin+dz*cos)*s;
+    if(!flyer){circle(u,v,r,color,'#281328');return}
+    if(flyer.windup>0)circle(u,v,10+Math.sin(flyer.age*16)*2,null,'#fff6bb');
+    c.beginPath();c.moveTo(u-10,v-5);c.lineTo(u,v-1);c.lineTo(u+10,v-5);
+    c.lineTo(u+6,v+3);c.lineTo(u,v+7);c.lineTo(u-6,v+3);c.closePath();
+    c.fillStyle=color;c.fill();c.strokeStyle='#281328';c.lineWidth=2;c.stroke();
   }
   for(const f of fixtures)if(f.model.visible)dot(f.x+.5,f.z+.5,4,'#67fbda');
   if(net.running)for(const e of net.peers.values())if(e.id!==net.id)dot(e.body.x,e.body.z,6,partyColors[e.id]);
-  for(const m of foes)dot(m.x,m.z,m.type==='warden'?9:5.7,m.type==='warden'?'#ffcd42':'#ff5b56');
+  for(const m of foes){
+    if(m.air)dot(m.x,m.z,0,m.type==='skate'?'#53e4ff':'#ff912e',m);
+    else dot(m.x,m.z,m.type==='warden'?9:5.7,m.type==='warden'?'#ffcd42':'#ff5b56');
+  }
   c.beginPath();c.moveTo(80,68);c.lineTo(88,89);c.lineTo(80,85);c.lineTo(72,89);c.closePath();
   c.fillStyle='#fff5cb';c.fill();c.strokeStyle='#35233d';c.stroke();
 }
@@ -4627,10 +4913,12 @@ function renderRaid(dt){
   else if(prep)$('raidAction').innerHTML='<kbd>Enter</kbd> Начать';
   else $('raidAction').textContent='Убито '+raid.kills;
   $('raidTip').textContent=prep?(raid.wave%5===0?'Босс · Страж разлома. Уходи из огненного круга!':
-    raid.wave===1?(fixtures.length?'На радаре враги отмечены красным, твоя защита — бирюзовым.':
+    raid.wave===1?(fixtures.length?'Голубые крылья на радаре — Ночной скат. Увернись от его рывка!':
       'B — создай защиту, затем поставь её на землю правой кнопкой мыши.'):
+    raid.wave===2?'Жарокрыл стреляет с воздуха. Прячься за блоками или сбей его льдом.':
     'Врагов в волне — '+raid.total+'  ·  Босс на '+(raid.wave+5-raid.wave%5)+'-й'):
-    raid.blocked?'Выйди на открытое место, чтобы враги смогли добраться до тебя.':'';
+    raid.blocked?'Выйди на открытое место, чтобы враги смогли добраться до тебя.':
+    raid.wave===1&&foes.some(m=>m.air&&m.windup>0)?'Ночной скат пикирует! Шагни в сторону.':'';
   $('warden').hidden=!boss;
   if(boss){
     $('wardenHealth').textContent=boss.hp+' / '+boss.maxHP;
@@ -5482,17 +5770,19 @@ function readGuest(e,d){
 
 // Small, disposable snapshots of moving entities. Persistent changes travel
 // separately, so a busy connection can skip a frame without losing edits.
-const mobKinds=['zombie','cinderbug','warden','sheep','pig','cow','chicken'];
+const mobKinds=['zombie','cinderbug','warden','sheep','pig','cow','chicken','skate','flare'];
 function snapshot(){
   const {wave,phase,total,pending,cleared,time,duration,kills,best,boost,blocked}=raid;
   return {k:'state',cycle,raid:{wave,phase,total,pending,cleared,time,duration,kills,best,boost,blocked},
     people:partyBodies().map(b=>[bodyId(b),b.hp,rounded(b.helpTime||0),b===player?pose():bodyPose(b)]),
     actors:mobs.map(m=>[m.netID??=++net.seq,mobKinds.indexOf(m.type),...xyz(m),rounded(m.angle),m.hp,m.maxHP,
       rounded(m.step),rounded(m.walk),rounded(m.age),rounded(m.fuse),rounded(m.flash),rounded(m.frozen||0),+!!m.raid,
-      rounded(m.windup||0),rounded(m.recovery||0),+!!m.enraged,m.windup>0?[...xyz(m.impact),m.reach]:null]),
+      rounded(m.windup||0),rounded(m.recovery||0),+!!m.enraged,
+      m.type==='warden'&&m.windup>0?[...xyz(m.impact),m.reach]:null,
+      m.air?[rounded(m.dash),rounded(m.tilt),rounded(m.bank)]:null]),
     placed:fixtures.map(f=>[f.plan.id,f.x,f.y,f.z,rounded(f.charge),f.owner]),
     loot:drops.filter(d=>d.mesh.visible&&distance(d,nearestPlayer(d,true))<60).slice(-360).map(d=>[d.netID??=++net.seq,d.id,...xyz(d),d.count]),
-    shots:missiles.map(m=>[...xyz(m.pos),...xyz(m.dir),m.s.kind,m.color,m.size,m.speed]),
+    shots:[...missiles,...hostileShots].map(m=>[...xyz(m.pos),...xyz(m.dir),m.s?.kind??'fire',m.color,m.size,m.speed]),
     fields:fields.map(f=>[f.s.kind,...xyz(f.p),rounded(f.life),rounded(f.age)]),
     fx:net.effects.splice(0)};
 }
@@ -5538,11 +5828,16 @@ function readHost(d){
   const prevActors=new Map(mobs.map(m=>[m.netID,m]));mobs.length=0;
   let danger=false;
   for(const row of d.actors){
-    const [uid,type,x,y,z,angle,hp,maxHP,step,walk,age,fuse,flash,frozen,active,windup,recovery,enraged,impact]=row;
+    const [uid,type,x,y,z,angle,hp,maxHP,step,walk,age,fuse,flash,frozen,active,windup,recovery,enraged,impact,flight]=row;
     if(!mobKinds[type])continue;
     let m=prevActors.get(uid);
     if(!m)m=spawnRaidMob(mobKinds[type],x,y,z,angle);else mobs.push(m);
     Object.assign(m,{netID:uid,dest:{x,y,z,angle},hp,maxHP,step,walk,age,fuse,flash,frozen,raid:!!active,windup,recovery,enraged});
+    if(m.air&&flight){
+      [m.dash,m.tilt,m.bank]=flight;
+      if(windup>0&&!m.windupSeen)sound(m.type,x,y,z);
+      if(m.dash>0&&m.windupSeen)sound('whoosh',x,y,z);
+    }
     if(impact){
       if(!m.windupSeen||m.windupSeen>windup+.5){
         m.impact=vec(impact.slice(0,3));m.reach=impact[3];markDanger(m);
