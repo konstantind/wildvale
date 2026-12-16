@@ -144,7 +144,9 @@ input[type=range]{width:100%;margin:12px 0 0}
 .spellChoice i{display:flex;gap:1px}
 .spellChoice i img{width:23px}
 #codex footer{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:17px 8px 3px;color:#fff3d4;font-size:13px}
-#challenge{padding:10px 14px 12px;color:#472735;font-size:14px;white-space:nowrap}
+#challenge,#summonDragon{padding:10px 14px 12px;color:#472735;font-size:14px;white-space:nowrap}
+#summonDragon{gap:8px;color:#fff4d5;background:linear-gradient(#9252cc 46%,#7941ae 46%);text-shadow:1px 2px #3a2059;box-shadow:0 3px #201426,inset 0 3px #d593ff,inset 3px 0 #af79ed,inset -3px -4px #4e256d}
+#summonDragon img{height:25px;margin:-5px 0}
 #codexHelp{max-width:510px}
 #bag .panel{max-width:96vw}
 @media(max-height:780px){
@@ -203,6 +205,13 @@ input[type=range]{width:100%;margin:12px 0 0}
 #warden .gauge i{background:linear-gradient(#ffb651 45%,#f8682d 45%)}
 #wardenAlert{margin-top:5px;color:#ffdd78;font-weight:bold}
 #wardenAlert:empty{display:none}
+#warden.dragon .gauge i{background:linear-gradient(#e596ff 45%,#984be4 45%)}
+#warden.dragon.rage .gauge i{background:linear-gradient(#ffab4a 45%,#fd4020 45%)}
+#warden.dragon #wardenLine{color:#edceff}
+#warden.dragon.rage #wardenLine{color:#ffb379}
+#raidHud.duel #raidTitle,#raidHud.duel #raidCard>.gauge,#raidHud.duel #raidLine,#raidHud.duel #raidTip{display:none}
+#raidHud.duel #warden{padding-top:0}
+#raidHud.duel #raidCard{box-shadow:inset 0 0 0 2px #a579cf,0 4px #21132870}
 #radar{position:absolute;top:70px;left:19px;width:122px;height:122px;filter:drop-shadow(0 2px 2px #21132f99)}
 #fieldHint{position:absolute;top:calc(50% + 33px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#21182cdb;border:2px solid #21162b;box-shadow:inset 0 0 0 1px #e6b2717d;color:#fff0d6;padding:6px 12px;font-size:14px}
 #raidTip{margin:8px auto 0;background:#20182bd1;border:2px solid #201727;box-shadow:inset 0 0 0 1px #85534f;color:#ffecc6;font-size:13px;padding:6px;max-width:95%}
@@ -412,7 +421,7 @@ input[type=range]{width:100%;margin:12px 0 0}
         <div class="gauge"><i id="raidMeter"></i></div>
         <div id="raidLine"><span id="raidPrize"><img data-glyph="heart" alt="Осколки"><b id="shardCount"></b></span><span id="workshopHint"><kbd>B</kbd> Мастерская</span><span id="raidAction"></span></div>
         <div id="warden" hidden>
-          <div id="wardenLine"><span>Страж разлома</span><span id="wardenHealth"></span></div>
+          <div id="wardenLine"><span id="bossName">Страж разлома</span><span id="wardenHealth"></span></div>
           <div class="gauge"><i id="wardenMeter"></i></div>
           <div id="wardenAlert"></div>
         </div>
@@ -507,7 +516,8 @@ input[type=range]{width:100%;margin:12px 0 0}
       <button id="closeTome" class="close" aria-label="Закрыть гримуар">×</button>
     </header>
     <div id="pages"><div class="leaf"></div><div class="leaf"></div></div>
-    <footer><span id="codexHelp"></span><button id="challenge">Вызвать врагов</button></footer>
+    <footer><span id="codexHelp"></span><button id="challenge">Вызвать врагов</button>
+      <button id="summonDragon"><img data-glyph="voltOrb" alt=""><span>Вызвать дракона</span></button></footer>
   </div>
 </div>
 <div id="workshop" class="screen" hidden>
@@ -1578,6 +1588,7 @@ function overlaps(b,x,y,z){
   return x+1>b.x-b.radius&&x<b.x+b.radius&&z+1>b.z-b.radius&&z<b.z+b.radius&&y+1>b.y&&y<b.y+b.height;
 }
 function respawnHere(){
+  if(duel)endDuel();
   let y=95;
   while(y>0&&!isSolid(getBlock(.5,y,.5))&&getBlock(.5,y,.5)!==8)y--;
   Object.assign(player,{x:.5,y:y+1.001,z:.5,vx:0,vy:0,vz:0,hp:20,grounded:true});
@@ -1677,13 +1688,63 @@ function sight(reach){
 // A draw batch per articulated part, shared across every animal of a species.
 // Model coordinates are in sixteenths of a block. Faces look along local +Z.
 const mobs = [];
+// Wing rotations in local dragon space about the shoulder, for both rendering and hits.
+function dragonFlap(m,k,out){
+  const t=m.frozen>0?0:m.age,phase=t*(m.enraged?5.2:4.15);
+  const dash=m.dash||0, charge=m.windup>0?1-m.windup/1.65:Math.max(0,(dash-.85)/.25);
+  const blast=Math.min(1,dash*4)*(1-charge);
+  return out.set(.1*Math.cos(phase)+.13*charge,
+    k*(.06-.13*charge+.23*blast),
+    k*(.095+Math.sin(phase)*.46*(1-.82*charge-.49*blast)+.53*charge-.27*blast),'YXZ');
+}
+// Transform the aim ray or splash center into the dragon's local frame.
+// The same shapes handle direct hits and the spell detonating at that hit.
+const dragonContact=(()=>{
+  const box=(x,y,z,w,h,d)=>new THREE.Box3(
+    new THREE.Vector3(x-w,y-h,z-d),new THREE.Vector3(x+w,y+h,z+d));
+  const hull=[box(0,1.15,0,1.04,1.04,1.35),box(0,1.54,2.06,.79,.69,.91),
+    box(0,1.36,1.32,.68,.71,.55),box(0,1.1,-1.92,.56,.63,.89),
+    box(0,1.18,-3.15,.33,.41,.76)];
+  const wings=[box(.56,0,-.19,.56,.58,.97),box(1.81,.5,-.25,.72,.63,1.4),
+    box(3.19,.125,-.69,.72,.59,.88)];
+  const ray=new THREE.Ray(),hit=new THREE.Vector3(),base=new THREE.Vector3(),aim=new THREE.Vector3();
+  const euler=new THREE.Euler(),rot=new THREE.Quaternion();
+  return (m,point,dir)=>{
+    rot.setFromEuler(euler.set(m.tilt,m.angle,m.bank,'YXZ')).invert();
+    base.copy(point).sub(m).applyQuaternion(rot);
+    if(dir)aim.copy(dir).applyQuaternion(rot);
+    let best=Infinity;
+    function test(parts){
+      for(const b of parts){
+        if(!dir)best=Math.min(best,b.distanceToPoint(ray.origin));
+        else if(b.containsPoint(ray.origin))best=0;
+        else if(ray.intersectBox(b,hit))best=Math.min(best,ray.origin.distanceTo(hit));
+      }
+    }
+    ray.set(base,aim);test(hull);
+    for(const sign of [-1,1]){
+      ray.set(base,aim);
+      rot.setFromEuler(dragonFlap(m,sign,euler)).invert();
+      ray.origin.x-=sign*.75;ray.origin.y-=25/16;
+      ray.origin.applyQuaternion(rot);
+      if(dir)ray.direction.applyQuaternion(rot);
+      ray.origin.x*=sign;ray.direction.x*=sign;
+      test(wings);
+    }
+    return best;
+  };
+})();
+function dragonMouth(m){
+  return new THREE.Vector3(0,1.09,2.96).applyEuler(new THREE.Euler(m.tilt,m.angle,m.bank,'YXZ')).add(m);
+}
 const raidLimit=30;
 const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
   const limits = {passive:18, hostile:9}, max = limits.passive + raidLimit;
   const species = {
     skate:     {r:.48,h:.86,hp:10,color:0x50ebff,back:.64,front:.65,span:.83,hostile:true,air:true},
     flare:     {r:.46,h:.98,hp:14,color:0xff9f28,back:.43,front:.46,span:.69,hostile:true,air:true},
-    warden:    {r:.88,h:3.63,hp:180,color:0xff7936,back:.72,front:.92,hostile:true},
+    warden:    {r:.88,h:3.63,hp:180,color:0xff7936,back:.72,front:.92,hostile:true,boss:true},
+    dragon:    {r:1.04,h:2.31,hp:280,color:0xbe77ff,hostile:true,air:true,boss:true},
     cow:       {r:.46,h:1.43,hp:12,sound:'moo',  color:0x815439,back:.72,front:1.02},
     sheep:     {r:.44,h:1.28,hp:8, sound:'baa',  color:0xf0f0dd,back:.63,front:.86},
     pig:       {r:.40,h:1.01,hp:8, sound:'oink', color:0xfe938b,back:.52,front:.85},
@@ -1771,7 +1832,146 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
         part('leg',x*a,y,z*b,[[0,-(y-2)/2,0,w,y-2,w,coat],[0,1-y,.1,w,2,w+.2,feet]],a*b);
       }
     }
-    if(type==='skate'){
+    if(type==='dragon'){
+      // Stormfang. One batched mesh per rigid limb and a matching pass for
+      // its luminous inlays, so the storm charge follows each wing stroke.
+      const night=0x100f27,basalt=0x171328,soot=0x421735,wine=0x801931,
+        copper=0xaa5033,bronze=0xea8b3c,gold=0xffbd22,sun=0xffdf74,ivory=0xfff6ba,
+        hide=0x25163e,plum=0x45235f,scale=0x63358e,iris=0x9362d1,
+        web=0x632350,rose=0xa4356f,arc=0xb878ff,spark=0xf2bcff;
+      const trunk=[
+        [0,18,1,29,20,25,hide],[0,20,5,26,20,22,plum],[0,16,-11,24,17,17,hide],
+        [0,12,2,22,11,22,basalt],[0,21,14,20,17,14,hide],[0,23,20,17,16,13,plum],
+        [0,20,23,14,11,10,hide],[0,29,17,11,5,10,scale],[0,29,2,14,5,21,scale],
+        [0,11.3,14,13,6,9,bronze],[0,14.4,18,12,5,6,copper],[0,17.2,21,11,4,6,bronze]
+      ];
+      const runes=[[0,6.1,1,4,1.3,11,arc],[0,10.4,18.7,3.8,2.4,.74,arc],
+        [0,13.3,21.2,2.3,3,.8,spark],[0,16.3,24,3.7,1.8,.7,arc]];
+      // The lower plates overlap like the plates of a cuirass.
+      for(let j=0;j<6;j++){
+        const w=12+Math.min(j,5-j)*2.25,z=10-j*4.4,h=7+Math.abs(2-j)*.76;
+        trunk.push([0,h,z,w,4,4.6,j%2?copper:bronze],[0,h-1.6,z,w*.54,1.7,4.1,j%2?bronze:gold]);
+      }
+      for(let j=0;j<7;j++){
+        const y=30-Math.max(0,j-3)*2,z=15-j*6;
+        trunk.push([0,y,z,5.5,6,5.1,hide],[0,y+3.4,z-1.3,3,5,4.2,bronze],
+          [0,y+6,z-3,1.9,3.1,2.9,gold]);
+      }
+      const skull=[
+        [0,26.5,28,21,14,14,hide],[0,30,30,18,10,13,plum],[0,33.6,28,14,5.6,12,scale],
+        [0,25.9,35,15,7.8,10,plum],[0,24.5,40.5,16.5,5.8,10.8,hide],
+        [0,25.4,42,14.2,6.3,9.1,plum],[0,26.8,37.4,7,5.8,10,scale],
+        [0,29.3,35.8,4,5,6.2,iris],[0,32.5,33.5,4.7,4,6.4,bronze],
+        [0,35,33.4,2.7,4,4.3,gold],[0,37.2,32,1.7,2.7,2.3,sun],
+        [0,21.3,39.6,14,1.6,12.4,soot],[0,19.1,30.2,13,8,7.3,night],
+        [0,20.7,39.8,10,1.7,9.6,wine],[0,23,46.6,13,1.7,1.2,scale]
+      ];
+      const gaze=[[0,32.7,36.98,1.8,1.9,.8,spark],[0,29.9,39.1,1.4,2.5,.7,arc],
+        [0,18.2,34,10.6,6,.86,arc],[0,18.5,34.53,7.3,3.7,.78,spark],
+        [0,18.6,35,3.6,2.8,.83,eye],[0,20.1,39,4,1.1,8.5,arc]];
+      // Jaw origin is the hinge under the cheek, not the centre of the snout.
+      const jaw=[[0,-3.6,9.6,13.4,3.6,17.7,hide],[0,-3.7,17.1,14.3,3.8,5.1,plum],
+        [0,-5.7,14.2,9.3,2,8.3,scale],[0,-6.9,17.4,5.2,2.4,4,bronze],
+        [0,-1.7,11.4,10.7,1.28,14.1,wine],[0,-1,9.6,7.4,1.5,10.7,rose]];
+      for(let i=-1;i<=1;i++)skull.push([i*2.9,20.1,44.9,1.72,i?2.36:1.75,1.8,ivory]);
+      for(const k of [-1,1]){
+        for(let i=0;i<4;i++){
+          const y=20-(i===3?2.3:0),x=k*(14.3-(i===3?2:0)),z=10-7*i;
+          trunk.push([x,y,z,5.8,13,7.2,i%2?plum:scale],[x+k*1.25,y+4.4,z,4.3,5.2,5.4,iris],
+            [x-k*1.1,y-6.1,z-1.4,5,6,6.7,plum]);
+          runes.push([x+k*3.1,y-.9,z,1.05,2.4,5.8,arc],[k*9,8,z,1.5,3.4,3.4,arc]);
+        }
+        // Split brow, side-facing eye, nostril, and long upper canines.
+        skull.push([k*9.3,27,30.4,5.7,11.4,11.5,hide],[k*8.3,28.6,35.7,8.7,6.8,3,night],
+          [k*11.83,28.5,32.3,2.63,6.6,8.2,night],[k*9.2,32.1,35.7,7.5,3.4,4.4,scale],
+          [k*5.7,30.6,36.4,4.3,2.3,4,plum],[k*10.4,33.4,35,6.7,1.9,4.3,bronze],
+          [k*12,32,31.2,4.2,3.7,8.1,plum],[k*10.9,24.3,32.6,5.8,4,8.3,scale],
+          [k*12.7,23.2,28.8,5,3.5,8,plum],[k*14.2,24,25.5,4.4,2.5,6.3,gold],
+          [k*15.3,25.1,22.4,2.8,1.8,4.3,sun],[k*4.8,26.6,43.9,5.2,3.7,5.9,scale],
+          [k*4.5,26.3,46.9,3.4,2.4,.99,night],[k*4.4,27.7,47,3.9,.81,1.1,iris],
+          [k*6.35,19.72,44,2.86,4.6,3,ivory],[k*6.08,17,44.45,1.61,2.98,1.88,eye],
+          [k*6.7,19.1,39.7,2.37,3.5,2.2,ivory],[k*6.72,19.5,36.5,2.12,2.6,1.8,ivory]);
+        gaze.push([k*8.1,28,37.43,6.7,2.25,.94,arc],[k*10.51,29.5,37.44,4.35,2.4,.89,spark],
+          [k*7.7,28,38.04,1.46,2.7,.51,eye],[k*13.21,28.6,33.6,.8,2.8,5.8,arc],
+          [k*13.67,28.9,34.4,.34,2.8,1.45,spark],[k*10.3,24.5,36.93,2.2,1.6,.47,arc],
+          [k*4.55,25.76,47.43,1.84,.62,.32,arc]);
+        jaw.push([k*5,-3.1,4,5.9,6.4,9,plum],[k*5.9,-.6,12.7,1.7,3.6,2,ivory],
+          [k*4.31,-.78,17.9,1.81,3.2,1.98,ivory],[k*1.4,-1,18.1,1.52,2.05,1.79,ivory]);
+        // A pair of fluted, swept-back golden horns. Bright tips curve inward.
+        skull.push([k*10.6,33.5,29,8.7,7.8,9.2,hide],[k*11.3,35.1,28,8.3,6.7,8.3,copper],
+          [k*12,37,26.3,7.3,6.5,9.2,bronze],[k*13.5,38.2,25.4,5.7,5.5,8.5,gold],
+          [k*14,40.2,22,6,6.6,8.4,bronze],[k*15.2,41.4,21.7,5.2,5.1,8,gold],
+          [k*16.5,43.1,17,5.4,5.8,8.1,gold],[k*17.24,44.22,17.2,3,4.7,8.7,sun],
+          [k*17.6,46.5,12.4,4.05,5.1,6.2,sun],[k*17.1,49.12,9.3,2.4,3.66,4.5,ivory],
+          [k*13.6,31.2,24.3,6.4,4.3,8.3,plum],[k*16.6,32.5,21,5.4,3.1,7.6,bronze],
+          [k*19.1,34,17,3.4,2.3,5.5,gold]);
+
+        // Four independent clawed feet, the back pair trailing the hindquarters.
+        for(const hind of [false,true]){
+          const toes=hind?-4:4,foot=[
+            [0,-2,0,9.5,11,9.1,hide],[k*1.8,-1.7,0,7.4,8.4,8.1,plum],
+            [k*3.4,-1.9,-.7,5.6,6.1,6.6,scale],[k*1.2,-6.7,-2.5,6.5,7.8,6.4,hide],
+            [k*1.5,-8.25,-2.8,7.35,2.47,7.5,gold],[k*1.4,-10.65,toes*.53,6.9,5.1,8,plum],
+            [k*1.2,-12.4,toes,9.2,3.8,7.2,hide],[k*1.3,-11.2,toes+.2,8.8,2.4,5.5,scale]
+          ];
+          for(let n=-1;n<=1;n++){
+            const t=toes+(n===0?4.1:3.1);
+            foot.push([n*3.2+k*1.2,-13.1,t,2.37,2.86,4.36,gold],
+              [n*3.2+k*1.2,-14.53,t+1.5,1.66,2.79,2.23,ivory]);
+          }
+          part('dragonFoot',k*12,16,hind?-10:11,foot,k);
+        }
+
+        // Curved wing profiles measured at 4-unit intervals from the shoulder.
+        // Each tapered fan of membrane dips between the long finger bones.
+        const bone=[],bolts=[],high=[0,2,5,8,11,14,16,16,15,14,12,10,7,4,0,-4],
+          front=[8,10,12,14,16,17,17,16,14,12,10,7,3,-2,-8,-14],
+          back=[-12,-15,-19,-25,-31,-24,-20,-22,-26,-33,-25,-23,-24,-30,-24,-24];
+        for(let i=0;i<16;i++){
+          const x=k*(4*i+1),y=high[i],z=front[i],length=z-back[i],thick=i<7?6.6:5.7;
+          const finger=i===4||i===9||i===13||i===15;
+          const panels=Math.ceil(length/8),step=length/panels;
+          for(let j=0;j<panels;j++){
+            const last=j===panels-1;
+            const tone=finger?hide:last?plum:j===0?rose:web;
+            bone.push([x,y-j*2.82-2.7,z-(j+.5)*step,4.02,finger?6.25:4.7,step+.35,tone]);
+            if(finger&&j>0&&i!==15){
+              const off=(j===2?1.28:j===3?-1.35:0)*k;
+              bolts.push([x+off,y-j*2.82-5.85,z-(j+.5)*step,1.85,1.1,step+.3,j===2?spark:arc],
+                [x,y-j*2.82-4.45,z-j*step,2.5,3.55,.86,arc],
+                [x+off,y-j*2.82+.42,z-(j+.5)*step,1.25,.86,step*.75,arc]);
+            }
+          }
+          bone.push([x,y,z,4.31,thick,7.55,i<7?plum:hide],[x,y+thick*.39,z,4.34,3,5.9,scale]);
+          if(finger)bone.push([x,y-2.82*panels-1,back[i]-1.15,2.55,2.96,5.1,gold]);
+          if(i>1&&i<15){
+            const dy=(i%5===1||i%5===2)?1.45:-.7;
+            bolts.push([x,y+dy,z+3.89,4.33,1.57,.79,i%5===1?spark:arc]);
+          }
+        }
+        bone.push([k*24.5,15,16,10.7,9.1,9.5,hide],[k*24.3,18.8,16.4,8.3,7.2,8.35,bronze],
+          [k*25.1,22.2,14.2,5.1,6,6.4,gold],[k*26,25,12.4,2.85,4.1,4.8,sun],
+          [k*60.8,-4.5,-14,5.5,5.7,8.2,bronze],[k*63.3,-6.4,-18,2.9,3.7,5.5,gold]);
+        bolts.push([k*24.3,15.2,21.16,4.4,4.4,1.3,arc],[k*24.3,15.2,21.9,2,2,.77,spark]);
+        part('dragonWing',k*12,25,0,bone,k);
+        part('dragonWing',k*12,25,0,bolts,k,true);
+      }
+      part('body',0,0,0,trunk); part('body',0,0,0,runes,0,true);
+      part('dragonHead',0,0,0,skull); part('dragonHead',0,0,0,gaze,0,true);
+      part('dragonJaw',0,20,25,jaw);
+      part('dragonJaw',0,20,25,[[0,-.34,10,4.6,1.43,9.7,arc],[0,-7.95,17.5,2,1.2,3,spark]],0,true);
+      const tail=[],trail=[];
+      for(let j=0;j<7;j++){
+        const z=-3-j*5.6,y=j<3?-j:(j-4)*1.8,r=14-j*1.54;
+        tail.push([0,y,z,r,.85*r,7.85,hide],[0,y+r*.25,z,r*.88,r*.56,7.5,j%2?scale:plum],
+          [0,y+r*.56,z-1,3.5-j*.29,4.4,4.2,bronze],[0,y+r*.56+2.25,z-2.1,1.9,2.4,2.7,gold]);
+        if(j%2)trail.push([0,y,z,r+.43,r*.9,1.4,arc]);
+      }
+      tail.push([0,5,-39,8,4.1,5.4,plum],[0,5.7,-42.4,5.2,3.4,4.9,gold],
+        [0,6.2,-45.7,2.95,2.24,4.2,sun]);
+      trail.push([0,5,-39,4,4.6,4.2,spark]);
+      part('dragonTail',0,16,-15,tail); part('dragonTail',0,16,-15,trail,0,true);
+    }else if(type==='skate'){
       // Night ray. The bright edge wraps around the leading spar so the
       // warning silhouette still reads when the ray banks overhead.
       const abyss=0x100f27,indigo=0x202058,navy=0x293881,royal=0x375ccd,
@@ -2034,7 +2234,7 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
   }
 
   const actor=new THREE.Object3D(), limb=new THREE.Object3D(), matrix=new THREE.Matrix4();
-  const tint=new THREE.Color(), warm=new THREE.Color(1,1,1);
+  const tint=new THREE.Color(), warm=new THREE.Color(1,1,1),rageGlow=new THREE.Color(2.8,.45,.05);
   const shade=new THREE.InstancedMesh(new THREE.CircleGeometry(1,12),
     new THREE.MeshBasicMaterial({color:0x180f21,transparent:true,opacity:.23,depthWrite:false}),max);
   shade.frustumCulled=false; shade.count=0; scene.add(shade);
@@ -2054,7 +2254,8 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
       else if(m.frozen>0)tint.setRGB(.2,1.5,2.7);
       else if(m.air&&m.windup>0){
         const k=.74+.48*Math.sin(m.age*23);
-        if(m.type==='skate')tint.setRGB(base,base+k,base+2*k);
+        if(m.type==='dragon'&&m.attack==='storm')tint.setRGB(base+k*.58,base,base+k*1.25);
+        else if(m.type==='skate')tint.setRGB(base,base+k,base+2*k);
         else tint.setRGB(base+2*k,base+k,base);
       }
       else if(pulse)tint.setRGB(5,2.4,.95);
@@ -2064,6 +2265,24 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
         limb.rotation.set(0,0,0);
         if(p.motion==='leg')limb.rotation.x=p.swing*wave*.58;
         if(p.motion==='arm')limb.rotation.x=-1.24+p.swing*(.17*wave+.1);
+        if(m.type==='dragon'){
+          const t=m.frozen>0?0:m.age;
+          const dash=m.dash||0, charge=m.windup>0?1-m.windup/1.65:Math.max(0,(dash-.85)/.25);
+          const blast=Math.min(1,dash*4)*(1-charge);
+          if(p.motion==='dragonWing')dragonFlap(m,p.swing,limb.rotation);
+          if(p.motion==='dragonJaw'||p.motion==='dragonHead'){
+            limb.position.y+=.36*Math.sin(t*3.1)+.93*charge;
+            if(p.motion==='dragonJaw')limb.rotation.x=.133+.024*Math.sin(t*4.2)+.26*charge+.37*blast;
+          }
+          if(p.motion==='dragonFoot'){
+            limb.rotation.x=(p.z<0?.29:-.12)+.13*Math.sin(t*3.4+p.swing)+.23*charge-.26*blast;
+            limb.rotation.z=p.swing*(.11+.22*charge+.15*blast);
+          }
+          if(p.motion==='dragonTail'){
+            limb.rotation.y=.27*Math.sin(t*2.8)*(1-.55*charge);
+            limb.rotation.x=.1*Math.cos(t*3.2)+.22*charge-.18*blast;
+          }
+        }
         if(p.motion==='fin'||p.motion==='sting'){
           // Keep the wings raised for the first instant of the dive,
           // then sweep them back in a fast downstroke.
@@ -2106,14 +2325,15 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
         limb.updateMatrix();
         const b=p.mesh;
         b.setMatrixAt(b.count,matrix.multiplyMatrices(actor.matrix,limb.matrix));
-        b.setColorAt(b.count++,p.glow?warm:tint);
+        b.setColorAt(b.count++,p.glow?(m.type==='dragon'&&m.enraged?rageGlow:warm):tint);
       }
       let floor=Math.floor(m.y+.001);
       if(m.air)while(floor>m.y-9&&!isSolid(getBlock(m.x,floor-1,m.z)))floor--;
       if((m.grounded||m.air)&&isSolid(getBlock(m.x,floor-1,m.z))){
         limb.rotation.set(-Math.PI/2,m.angle,0,'YXZ');
         limb.position.set(m.x,floor+.015,m.z);
-        limb.scale.set(m.radius*(m.air?2.12:1.3),species[m.type].back*1.17,1);
+        if(m.type==='dragon')limb.scale.set(2.65,1.66,1);
+        else limb.scale.set(m.radius*(m.air?2.12:1.3),species[m.type].back*1.17,1);
         limb.updateMatrix(); shade.setMatrixAt(shade.count++,limb.matrix);
         limb.scale.setScalar(1);
       }
@@ -2135,11 +2355,12 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
   }
   function spawn(type,x,y,z,angle){
     const t=species[type];
-    const m={x,y,z,angle,type,radius:t.r,height:t.h,hp:t.hp,maxHP:t.hp,hostile:!!t.hostile,
+    const m={x,y,z,angle,type,radius:t.r,height:t.h,hp:t.hp,maxHP:t.hp,hostile:!!t.hostile,boss:!!t.boss,
       vx:0,vy:0,vz:0,grounded:true,flash:0,flee:0,walk:0,look:0,
       step:0,age:Math.random()*6,rest:1+Math.random()*5,fuse:0,contact:0,burn:0,goal:null};
     if(t.air)Object.assign(m,{air:true,grounded:false,orbit:Math.random()<.5?-1:1,
       tilt:0,bank:0,dash:0,windup:0,charge:1.6+Math.random(),aim:new THREE.Vector3()});
+    if(type==='dragon')Object.assign(m,{summoned:true,charge:2.5,attack:'storm',turns:0,iceWard:0,stuck:0,best:Infinity});
     mobs.push(m);
     if(!m.hostile&&!visiting()){
       const c=chunkAt(x,z);
@@ -2246,6 +2467,11 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
   function targetMob(origin,dir,maxDist){
     let target=null;
     for(const m of mobs){
+      if(m.type==='dragon'){
+        const distance=dragonContact(m,origin,dir);
+        if(distance<=maxDist){target={mob:m,distance};maxDist=distance}
+        continue;
+      }
       if(dist2(m,origin.x,origin.z)>(maxDist+1.4)**2)continue;
       // Slab intersection with the oriented bounds, including the snout.
       const s=Math.sin(m.angle),c=Math.cos(m.angle),x=origin.x-m.x,z=origin.z-m.z;
@@ -2266,6 +2492,9 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
   }
   function remove(m){
     const i=mobs.indexOf(m); if(i!==-1)mobs.splice(i,1);
+    if(m.boss)warning.visible=false;
+    if(m===duel)endDuel();
+    else if(m.type==='dragon')clearDragonFire();
   }
   function die(m){
     remove(m);
@@ -2276,14 +2505,14 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
       if(m.type==='sheep')spawnDrop(29,x,y,z,1+Math.floor(Math.random()*2));
       if(m.type==='chicken')spawnDrop(28,x,y,z);
     }else{
-      const boss=m.type==='warden';
-      giveItem(31,boss?6:1,x,y,z);
-      if(hosting())for(const b of partyBodies())if(b!==player)giveTo(b,31,boss?6:1);
+      const dragon=m.type==='dragon',reward=dragon?10:m.boss?6:1;
+      giveItem(31,reward,x,y,z);
+      if(hosting())for(const b of partyBodies())if(b!==player)giveTo(b,31,reward);
       if(m.raid)raid.kills++;
       if(m.type==='cinderbug'||Math.random()<.32)spawnDrop(30,x,y,z);
-      if(boss){
-        warning.visible=false;brief('Страж повержен!  +6 осколков');
-        spellFX.impact(centerOf(m),'meteor',0xff862a,4.5);sound('boom',x,y,z);
+      if(m.boss){
+        brief((dragon?'Грозоклык':'Страж')+' повержен!  +'+reward+' осколков');
+        spellFX.impact(centerOf(m),dragon?'storm':'meteor',species[m.type].color,dragon?6:4.5);sound('boom',x,y,z);
       }
     }
   }
@@ -2293,7 +2522,11 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
     sound('hit',m.x,m.y,m.z);
     burst(m.x,m.y+m.height*.6,m.z,0xe85242,6);
     if(m.hp<=0){die(m);return;}
-    if(m.type==='warden')return;
+    if(m.type==='dragon'&&!m.enraged&&m.hp<=m.maxHP*.5){
+      m.enraged=true;m.charge=Math.min(m.charge,1.2);
+      burst(m.x,m.y+1,m.z,0xff682f,30);sound('dragon',m.x,m.y,m.z);
+    }
+    if(m.boss)return;
     if(m.air&&m.dash>0){m.dash=0;m.charge=Math.max(1.6,m.charge)}
     const attacker=nearestPlayer(m),v=Math.atan2(m.x-attacker.x,m.z-attacker.z);
     m.vx=Math.sin(v)*6.8; m.vz=Math.cos(v)*6.8; m.vy=4.8;
@@ -2384,9 +2617,10 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
     const victim=nearestPlayer(m);
     const dx=victim.x-m.x,dz=victim.z-m.z,dy=victim.y-m.y;
     const d=Math.hypot(dx,dz),t=species[m.type];
-    if(m.raid&&regroup(m,dt,d,dy))return;
+    if((m.raid||m.type==='dragon')&&regroup(m,dt,d,dy))return;
     if(d>72||Math.abs(dy)>58||!chunkAt(m.x,m.z)?.ready||m.y<-3){remove(m);return;}
     m.flash=Math.max(0,m.flash-dt); m.contact-=dt; m.flee-=dt; m.age+=dt;
+    if(m.iceWard>0)m.iceWard=Math.max(0,m.iceWard-dt);
     if(m.hostile&&!m.summoned&&daylight>.47&&skyAt(m.x,m.y+m.height*.72,m.z)>=14){
       m.burn-=dt;
       if(m.burn<=0){
@@ -2402,6 +2636,7 @@ const {updateMobs,paintMobs, targetMob, hitMob,callWave,spawnRaidMob} = (() => {
       if(Math.random()<dt*4)burst(m.x,m.y+.75,m.z,0x83ddff,1,true);
       return;
     }
+    if(m.type==='dragon'){flyDragon(m,dt,victim,d);return}
     if(m.air){advanceFlight(m,dt,victim,dx,dy,dz,d);return}
     let speed=0,want=m.angle,jump=0;
     if(m.fuse>0){
@@ -3452,7 +3687,7 @@ function explode(x,y,z){
     if(dist<5.4)harm(b,Math.ceil(17*(1-dist/5.4)));
   }
   const at=new THREE.Vector3(x,y,z);
-  for(const other of nearbyMobs(at,5.4))hitMob(other,Math.ceil(17*(1-centerOf(other).distanceTo(at)/5.4)));
+  for(const other of nearbyMobs(at,5.4))hitMob(other,Math.ceil(17*(1-mobDistance(other,at)/5.4)));
   for(let i=Math.floor(x)-3;i<=x+3;i++)for(let j=Math.floor(y)-3;j<=y+3;j++)for(let k=Math.floor(z)-3;k<=z+3;k++){
     const id=getBlock(i,j,k);
     if(!id||id===8||id===15||Math.hypot(i+.5-x,j+.5-y,k+.5-z)>2.7+Math.random()*.4)continue;
@@ -3476,6 +3711,7 @@ function initAudio(){
   }catch{muted=true}
 }
 const sounds={
+  dragon:['sawtooth',137,33,1.35,.32],breath:['noise',3300,175,1.14,.55],
   skate:['triangle',1220,310,.69,.19],flare:['sine',255,970,1,.22],
   whoosh:['noise',330,2300,.33,.13],frost:['noise',4800,1000,.37,.11],thunder:['noise',1350,60,.55,.25],
   step:['noise',300,90,.105,.079],place:['triangle',162,63,.12,.17],
@@ -4231,7 +4467,8 @@ const byCombo=new Map(spells.map(s=>[spellKey(s.combo),s]));
 let formula='QQQ',current=spells[0],orbColors=[],firing=false,castLock=0;
 const missiles=[],hostileShots=[],fields=[],damageText=[];
 const centerOf=m=>new THREE.Vector3(m.x,m.y+m.height*.55,m.z);
-const nearbyMobs=(point,radius)=>mobs.filter(m=>m.hp>0&&centerOf(m).distanceTo(point)<=radius)
+const mobDistance=(m,p)=>m.type==='dragon'?dragonContact(m,p):centerOf(m).distanceTo(p);
+const nearbyMobs=(point,radius)=>mobs.filter(m=>m.hp>0&&mobDistance(m,point)<=radius)
   .sort((a,b)=>centerOf(a).distanceToSquared(point)-centerOf(b).distanceToSquared(point));
 function chime(freq,volume=.05,duration=.21){
   if(!audio||muted)return;
@@ -4265,6 +4502,15 @@ function floatDamage(m,amount,color){
 function magicHit(m,damage,s,freeze=0){
   if(m.hp<=0||!mobs.includes(m))return;
   if(m.type==='warden')freeze*=.25;
+  if(m.type==='dragon'&&freeze){
+    // A well-timed ice lance breaks the cast. A short immunity prevents
+    // repeated freezes from keeping the boss grounded indefinitely.
+    if(m.iceWard>0||s.kind!=='ice')freeze=0;
+    else{
+      m.iceWard=8;freeze=1.6;m.windup=m.dash=0;warning.visible=false;
+      m.charge=1.6;
+    }
+  }
   floatDamage(m,Math.min(m.hp,damage),s.color);
   hitMob(m,damage);
   if(m.hp>0&&freeze>0){m.frozen=Math.max(m.frozen||0,freeze);m.vx=m.vz=0;m.vy=Math.min(0,m.vy)}
@@ -4317,7 +4563,7 @@ function detonate(s,p,color=s.color){
     return;
   }
   for(const m of nearbyMobs(p,r)){
-    const fraction=centerOf(m).distanceTo(p)/r;
+    const fraction=mobDistance(m,p)/r;
     const freeze=kind==='ice'?3:kind==='nova'?2.4:kind==='shard'?.65:0;
     magicHit(m,Math.round(damage*(1-.38*fraction*fraction)),s,freeze);
   }
@@ -4401,7 +4647,7 @@ function advanceEmbers(dt){
     pos.addScaledVector(dir,travel);shot.remaining-=travel;
     if(target||block||shot.remaining<=.001){
       hostileShots.splice(i,1);
-      if(target)harm(target,4);
+      if(target)harm(target,shot.damage||4);
       spellFX.impact(pos,'fire',color,1.05);sound('break',pos.x,pos.y,pos.z);
     }else spellFX.fly(pos,dir,'fire',color,size,dt);
   }
@@ -4409,6 +4655,12 @@ function advanceEmbers(dt){
 function advanceMagic(dt){
   if(!visiting())advanceEmbers(dt);
   for(const m of mobs)if(m.air&&m.windup>0&&!(m.frozen>0)){
+    if(m.type==='dragon'){
+      const fire=m.attack==='breath',p=dragonMouth(m);
+      const dir=p.clone().sub(centerOf(m)).normalize();
+      spellFX.fly(p,dir,fire?'fire':'storm',fire?0xff6623:0xc486ff,.16+.27*(1-m.windup/1.65),dt);
+      continue;
+    }
     const ranged=m.type==='flare',strength=1-m.windup/(ranged?1.15:.85);
     const dir=new THREE.Vector3(Math.sin(m.angle),-Math.sin(m.tilt),Math.cos(m.angle)).normalize();
     const p=centerOf(m).addScaledVector(dir,ranged?.62:.77);
@@ -4438,7 +4690,7 @@ function advanceMagic(dt){
     f.age+=dt;f.life-=dt;f.tick-=dt;
     if(!visiting())for(const m of nearbyMobs(p,s.radius)){
       if(f.tick<=0)magicHit(m,swirl?3:5,s);
-      if(swirl&&m.hp>0&&m.type!=='warden'){
+      if(swirl&&m.hp>0&&!m.boss){
         const dx=p.x-m.x,dz=p.z-m.z;
         m.vx=dx*3-dz*2;m.vz=dz*3+dx*2;m.vy=f.life<.12?9:Math.min(5,(p.y+2-m.y)*4);
       }
@@ -4508,9 +4760,11 @@ for(const [i,s] of spells.entries()){
 }
 function openTome(){
   mode='tome';release();$('hud').hidden=true;$('tome').hidden=false;
-  $('challenge').hidden=raid.active;
+  $('challenge').hidden=raid.active||!!duel;
+  $('summonDragon').hidden=raid.active;
+  $('summonDragon').lastElementChild.textContent=duel?'Отпустить дракона':'Вызвать дракона';
   $('codexHelp').textContent='Выбери заклинание или набери три сферы в любом порядке. Магия задевает и животных.'+
-    (net.running?' В коопе время идёт.':raid.active?' Время остановлено.':' Для тренировки можно вызвать трёх зомби.');
+    (net.running?' В коопе время идёт.':raid.active?' Время остановлено.':duel?' Ледяное копьё прерывает атаку дракона.':'');
   for(const [i,s] of spells.entries()){
     const btn=document.querySelectorAll('#pages .leaf')[i%2].children[i>>1];
     btn.classList.toggle('chosen',current===s);
@@ -4519,6 +4773,17 @@ function openTome(){
 }
 function closeTome(){$('tome').hidden=true;lock()}
 $('closeTome').onclick=closeTome;
+$('summonDragon').onclick=()=>{
+  if(raid.active)return;
+  if(duel){endDuel();closeTome();return}
+  const spot=dragonArrival(yaw+Math.PI,player);
+  if(!spot){$('codexHelp').textContent='Грозоклыку тесно. Выйди на открытое место и повтори вызов.';return}
+  duel=summonDragon(spot,player);
+  yaw=Math.atan2(player.x-duel.x,player.z-duel.z);
+  pitch=.18;raid.refresh=0;
+  $('raidHud').classList.add('duel');$('raidHud').hidden=false;
+  equipMagic(true);closeTome();
+};
 $('challenge').onclick=()=>{
   if(raid.active)return;
   const number=callWave();
@@ -4679,10 +4944,23 @@ function refreshRoutes(dt,force=false){
 // members of the current wave count towards progress. More can be queued
 // than can run at once, keeping both the simulation and render batches bounded.
 const raid={active:false,phase:'off',wave:0,cleared:0,kills:0,best:0,kit:false};
+let duel=null;
+function clearDragonFire(){
+  for(let i=hostileShots.length-1;i>=0;i--)if(hostileShots[i].dragon)hostileShots.splice(i,1);
+}
+function endDuel(){
+  if(!duel)return;
+  const i=mobs.indexOf(duel);
+  if(i>=0)mobs.splice(i,1);
+  duel=null;warning.visible=false;
+  clearDragonFire();
+  $('raidHud').classList.remove('duel');$('raidHud').hidden=true;
+}
 function supplies(){
   giveItem(2,2);giveItem(4,2);giveItem(10,2);
 }
 function startRaid(){
+  endDuel();
   endRaid();
   for(let i=mobs.length-1;i>=0;i--)if(mobs[i].hostile)mobs.splice(i,1);
   Object.assign(raid,{active:true,wave:0,kills:0,cleared:0});
@@ -4766,6 +5044,31 @@ function airArrival(angle,focus){
   }
   return null;
 }
+// A dragon needs space for a 3x3 body and a clear route to its first target.
+function dragonArrival(angle,focus){
+  for(let i=0;i<24;i++){
+    const a=angle+(i%2?-1:1)*Math.ceil(i/2)*.26,d=14+i%4;
+    const x=Math.floor(focus.x+d*Math.sin(a))+.5,z=Math.floor(focus.z+d*Math.cos(a))+.5;
+    if(!chunkAt(x,z)?.ready)continue;
+    height:for(let j=0;j<=6;j++){
+      const y=Math.floor(focus.y)+4+j;
+      if(mobs.some(m=>Math.abs(m.y-y)<3&&Math.hypot(m.x-x,m.z-z)<3.5))continue;
+      for(let u=x-1;u<=x+1;u++)for(let v=z-1;v<=z+1;v++){
+        if(!chunkAt(u,v)?.ready)continue height;
+        for(let l=y-1;l<y+4;l++)if(getBlock(u,l,v))continue height;
+      }
+      const pos=new THREE.Vector3(x,y+1,z),ray=centerOf(focus).sub(pos),len=ray.length();
+      if(!cast(pos,ray.normalize(),len,true))return {x,y,z};
+    }
+  }
+  return null;
+}
+function summonDragon({x,y,z},focus){
+  const m=spawnRaidMob('dragon',x,y,z,Math.atan2(focus.x-x,focus.z-z));
+  m.tilt=.18;
+  burst(x,y+1,z,0xce7dff,32,true);sound('dragon',x,y,z);
+  return m;
+}
 function addRaider(){
   const index=raid.total-raid.pending,boss=index===0&&raid.wave%5===0;
   // Beyond the live cap, successive reinforcements still surround the player.
@@ -4774,16 +5077,17 @@ function addRaider(){
   const focus=living[index%living.length]||player;
   const air=boss?null:index%6===0?'skate':raid.wave>=2&&index%6===2?'flare':null;
   const high=air&&airArrival(a,focus);
-  const spot=high||arrival(a,boss,focus);
+  const dragon=boss&&raid.wave%10===0;
+  const spot=dragon?dragonArrival(a,focus):high||arrival(a,boss,focus);
   if(!spot)return false;
   const {x,y,z}=spot;
-  const type=high?air:boss?'warden':raid.wave>=2&&index%5===3?'cinderbug':'zombie';
-  const m=spawnRaidMob(type,x,y,z,Math.atan2(focus.x-x,focus.z-z));
+  const type=dragon?'dragon':high?air:boss?'warden':raid.wave>=2&&index%5===3?'cinderbug':'zombie';
+  const m=dragon?summonDragon(spot,focus):spawnRaidMob(type,x,y,z,Math.atan2(focus.x-x,focus.z-z));
   const hp=boss?Math.round((180+20*(raid.wave-5))*(1+.55*(partyBodies().length-1))):m.hp+Math.floor((raid.wave-1)/2);
   Object.assign(m,{raid:true,summoned:true,hp,maxHP:hp,stuck:0,best:Infinity,
     stride:(boss?1.92:type==='zombie'?2.37:2.72)+Math.min(1.25,raid.wave*.048),
     windup:0,recovery:0,charge:m.air&&raid.wave===1?1.65:2.5});
-  burst(x,y+.4,z,high?(air==='skate'?0x50ebff:0xff9f28):boss?0xff9337:0xce5fff,boss?28:9,true);
+  if(!dragon)burst(x,y+.4,z,high?(air==='skate'?0x50ebff:0xff9f28):boss?0xff9337:0xce5fff,boss?28:9,true);
   raid.pending--;return true;
 }
 function updateRaid(dt){
@@ -4814,9 +5118,9 @@ function regroup(m,dt,d,dy){
   if(!bad&&m.stuck<6)return false;
   if((m.retry=(m.retry||0)-dt)>0)return bad;
   const a=Math.random()*Math.PI*2,focus=nearestPlayer(m);
-  const p=(m.air&&airArrival(a,focus))||arrival(a,m.type==='warden',focus);
+  const p=m.type==='dragon'?dragonArrival(a,focus):(m.air&&airArrival(a,focus))||arrival(a,m.type==='warden',focus);
   if(!p){m.retry=.95;return bad}
-  if(m.type==='warden')warning.visible=false;
+  if(m.boss)warning.visible=false;
   Object.assign(m,p,{stuck:0,best:Infinity,vx:0,vy:0,vz:0,windup:0,fuse:0,charge:1.6,
     dash:0,angle:Math.atan2(focus.x-p.x,focus.z-p.z)});
   burst(p.x,p.y+.5,p.z,0xcc6bff,10,true);return true;
@@ -4829,6 +5133,7 @@ const warning=new THREE.InstancedMesh(new THREE.BoxGeometry(.37,.085,.19),
 warning.visible=false;warning.frustumCulled=false;scene.add(warning);
 function markDanger(m){
   const p=m.impact,mat=new THREE.Matrix4();
+  warning.material.color.setHex(m.type==='dragon'?0xd479ff:0xff5d2f);
   for(let i=0;i<64;i++){
     const a=i/64*Math.PI*2,x=p.x+Math.sin(a)*m.reach,z=p.z+Math.cos(a)*m.reach;
     let y=Math.floor(p.y+3);
@@ -4865,6 +5170,89 @@ function wardenAttack(m,dt,d,dy,victim){
   return m.recovery>0||d<1.6?0:m.stride*(m.enraged?1.35:1);
 }
 
+// The dragon commits to a point while casting so both attacks can be dodged.
+function inStorm(m,b){
+  const p=m.impact;
+  return Math.hypot(b.x-p.x,b.z-p.z)<m.reach&&Math.abs(b.y-p.y)<3.5;
+}
+function dragonStrike(m){
+  const p=m.impact,origin=dragonMouth(m);
+  warning.visible=false;
+  spellFX.bolt(origin,p,0xcf8eff);
+  spellFX.impact(p,'storm',0xc585ff,m.reach);
+  sound('thunder',p.x,p.y,p.z);
+  for(const b of partyBodies())if(inStorm(m,b))harm(b,m.enraged?8:6);
+  for(const o of nearbyMobs(p,m.reach))if(o!==m)hitMob(o,8);
+}
+function dragonBreath(m){
+  const pos=dragonMouth(m),start=centerOf(m),line=pos.clone().sub(start),len=line.length();
+  // Don't skip a wall located between the neck and the animated muzzle.
+  const block=cast(start,line.normalize(),len,true);
+  if(block){
+    spellFX.impact(start.addScaledVector(line,block.dist),'fire',0xff7624,1);
+    m.fired=m.count;return;
+  }
+  while(m.fired<m.count&&1.1-m.dash>=m.fired*.077){
+    const offset=m.fired++-(m.count-1)/2;
+    const dir=m.aim.clone().sub(pos).normalize().applyAxisAngle(axisY,offset*.15);
+    hostileShots.push({pos:pos.clone(),dir,speed:12,remaining:30,color:0xff6027,
+      size:.37,damage:m.enraged?6:5,dragon:true});
+  }
+}
+function flyDragon(m,dt,victim,d){
+  const focus=centerOf(victim),mid=centerOf(m),ray=focus.clone().sub(mid);
+  const length=ray.length(),clear=!cast(mid,ray.normalize(),length,true);
+  if(m.windup>0){
+    m.windup=Math.max(0,m.windup-dt);
+    if(m.attack==='storm')warning.material.opacity=.75+.24*Math.cos(m.windup*18);
+    if(!m.windup){
+      m.dash=1.1;m.orbit*=-1;m.charge=m.enraged?1.15:2.05;
+      if(m.attack==='storm')dragonStrike(m);
+      else{
+        m.count=m.enraged?7:5;m.fired=0;
+        sound('breath',m.x,m.y,m.z);
+      }
+    }
+  }else if(m.dash<=0&&(m.charge-=dt)<=0&&d>5&&length<=22&&clear&&victim.hp>0){
+    m.attack=m.turns++%2?'breath':'storm';
+    m.aim.copy(focus);m.windup=1.65;
+    if(m.attack==='storm'){
+      m.impact=new THREE.Vector3(victim.x,victim.y+.04,victim.z);
+      m.reach=m.enraged?4.65:3.6;
+      markDanger(m);warning.visible=true;
+    }
+    sound('dragon',m.x,m.y,m.z);
+  }
+  const locked=m.windup>0||m.dash>0;
+  const aim=locked?m.aim:focus,dx=aim.x-m.x,dz=aim.z-m.z;
+  const turn=Math.atan2(dx,dz)-m.angle;
+  const delta=Math.atan2(Math.sin(turn),Math.cos(turn)),k=1-Math.exp(-dt*5);
+  m.angle+=delta*k;
+  m.bank+=((locked?0:Math.max(-.37,Math.min(.37,-delta*.55+.12*m.orbit)))-m.bank)*k;
+  const tilt=Math.atan2(mid.y-aim.y,Math.hypot(dx,dz));
+  m.tilt+=(Math.max(-.28,Math.min(.53,tilt*(locked?.96:.57)))-m.tilt)*k;
+  let vx=0,vy=0,vz=0;
+  if(!locked){
+    const ux=d>.001?dx/d:Math.sin(m.angle),uz=d>.001?dz/d:Math.cos(m.angle);
+    const orbit=m.orbit*(m.enraged?5.4:3.9);
+    const approach=Math.max(-6,Math.min(7,(d-(clear?12.5:8))*1.6));
+    vx=ux*approach+uz*orbit;vz=uz*approach-ux*orbit;
+    const level=victim.y+(clear?4.2:7)+.62*Math.sin(m.age*2.15);
+    vy=Math.max(-4,Math.min(5,(level-m.y)*2.5));
+    const ahead=2.1/Math.max(1,Math.hypot(vx,vz));
+    for(let i=0;i<3;i++)if(getBlock(m.x+vx*ahead,m.y+i,m.z+vz*ahead)){
+      vy=6;break;
+    }
+  }
+  const steer=locked?Math.min(1,dt*12):k;
+  m.vx+=(vx-m.vx)*steer;m.vy+=(vy-m.vy)*steer;m.vz+=(vz-m.vz)*steer;
+  moveBody(m,dt);
+  if(m.dash>0){
+    m.dash=Math.max(0,m.dash-dt);
+    if(m.attack==='breath'&&m.fired<m.count)dragonBreath(m);
+  }
+}
+
 const radar=$('radar').getContext('2d');
 function drawRadar(foes){
   const c=radar,cos=Math.cos(yaw),sin=Math.sin(yaw);
@@ -4877,12 +5265,21 @@ function drawRadar(foes){
   circle(80,80,74,'#181529c9','#1b1323',6);circle(80,80,73,null,'#dca961',2);
   circle(80,80,34,null,'#fce5b52b');
   c.beginPath();c.moveTo(80,80);c.arc(80,80,72,-2.36,-.78);c.fillStyle='#ffe0b11c';c.fill();
+  // The footprint stays visible even when looking up at the dragon.
+  const storm=foes.find(m=>m.type==='dragon'&&m.windup>0&&m.attack==='storm'&&m.impact);
+  if(storm){
+    const dx=storm.impact.x-player.x,dz=storm.impact.z-player.z,s=14/storm.reach+2.67;
+    c.save();c.beginPath();c.arc(80,80,70,0,Math.PI*2);c.clip();
+    circle(80+(dx*cos-dz*sin)*s,80+(dx*sin+dz*cos)*s,storm.reach*s,'#b84bff60','#f1b1ff',3);
+    c.restore();
+  }
   function dot(x,z,r,color,flyer){
     const dx=x-player.x,dz=z-player.z,d=Math.max(.01,Math.hypot(dx,dz));
     const s=Math.min(65,14+d*2.67)/d;
     const u=80+(dx*cos-dz*sin)*s,v=80+(dx*sin+dz*cos)*s;
     if(!flyer){circle(u,v,r,color,'#281328');return}
-    if(flyer.windup>0)circle(u,v,10+Math.sin(flyer.age*16)*2,null,'#fff6bb');
+    if(flyer.boss)circle(u,v,11,'#301736','#ffdb78',2.4);
+    if(flyer.windup>0)circle(u,v,(flyer.boss?15:10)+Math.sin(flyer.age*16)*2,null,'#fff6bb');
     c.beginPath();c.moveTo(u-10,v-5);c.lineTo(u,v-1);c.lineTo(u+10,v-5);
     c.lineTo(u+6,v+3);c.lineTo(u,v+7);c.lineTo(u-6,v+3);c.closePath();
     c.fillStyle=color;c.fill();c.strokeStyle='#281328';c.lineWidth=2;c.stroke();
@@ -4890,16 +5287,39 @@ function drawRadar(foes){
   for(const f of fixtures)if(f.model.visible)dot(f.x+.5,f.z+.5,4,'#67fbda');
   if(net.running)for(const e of net.peers.values())if(e.id!==net.id)dot(e.body.x,e.body.z,6,partyColors[e.id]);
   for(const m of foes){
-    if(m.air)dot(m.x,m.z,0,m.type==='skate'?'#53e4ff':'#ff912e',m);
+    if(m.type==='dragon')dot(m.x,m.z,0,m.enraged?'#ff6430':'#e692ff',m);
+    else if(m.air)dot(m.x,m.z,0,m.type==='skate'?'#53e4ff':'#ff912e',m);
     else dot(m.x,m.z,m.type==='warden'?9:5.7,m.type==='warden'?'#ffcd42':'#ff5b56');
   }
   c.beginPath();c.moveTo(80,68);c.lineTo(88,89);c.lineTo(80,85);c.lineTo(72,89);c.closePath();
   c.fillStyle='#fff5cb';c.fill();c.strokeStyle='#35233d';c.stroke();
 }
+function bossBar(boss){
+  $('warden').hidden=!boss;
+  if(!boss)return;
+  const dragon=boss.type==='dragon';
+  $('warden').classList.toggle('dragon',dragon);
+  $('warden').classList.toggle('rage',!!boss.enraged);
+  $('bossName').textContent=dragon?(boss.enraged?'Грозоклык · Ярость':'Грозоклык'):'Страж разлома';
+  $('wardenHealth').textContent=boss.hp+' / '+boss.maxHP;
+  $('wardenMeter').style.width=boss.hp*100/boss.maxHP+'%';
+  const timer=boss.windup.toFixed(1)+' с';
+  let cue='';
+  if(boss.frozen>0)cue='Скован льдом';
+  else if(boss.windup>0){
+    if(dragon&&boss.attack==='storm')cue=(inStorm(boss,player)?'Молния! Выйди из круга · ':'Ты вне круга · ')+timer;
+    else if(dragon)cue='Огненный веер! В укрытие · '+timer;
+    else cue='Выйди из круга!  '+timer;
+  }else if(dragon&&boss.attack==='breath'&&boss.dash>0)cue='Огненный веер! В укрытие';
+  else if(dragon)cue=boss.iceWard>0?'Защита от льда · '+Math.ceil(boss.iceWard)+' с':'Ледяное копьё прервёт атаку · R R R';
+  else if(boss.enraged)cue='Страж в ярости!';
+  $('wardenAlert').textContent=cue;
+}
 function renderRaid(dt){
-  if(!raid.active||(raid.refresh-=dt)>0)return;
+  if((!raid.active&&!duel)||(raid.refresh-=dt)>0)return;
   raid.refresh=.08;
-  const foes=mobs.filter(m=>m.raid),boss=foes.find(m=>m.type==='warden');
+  if(duel){bossBar(duel);drawRadar(mobs.filter(m=>m.hostile));return}
+  const foes=mobs.filter(m=>m.raid),boss=foes.find(m=>m.boss);
   const prep=raid.phase==='preparing',left=foes.length+raid.pending;
   $('raidCard').className=raid.phase;
   $('raidWave').textContent='Волна '+raid.wave;
@@ -4912,19 +5332,15 @@ function renderRaid(dt){
   if(prep&&visiting())$('raidAction').textContent='Подготовка';
   else if(prep)$('raidAction').innerHTML='<kbd>Enter</kbd> Начать';
   else $('raidAction').textContent='Убито '+raid.kills;
-  $('raidTip').textContent=prep?(raid.wave%5===0?'Босс · Страж разлома. Уходи из огненного круга!':
+  $('raidTip').textContent=prep?(raid.wave%10===0?'Дракон Грозоклык · Уходи от молний и прячься за блоками от огня.':
+    raid.wave%5===0?'Босс · Страж разлома. Уходи из огненного круга!':
     raid.wave===1?(fixtures.length?'Голубые крылья на радаре — Ночной скат. Увернись от его рывка!':
       'B — создай защиту, затем поставь её на землю правой кнопкой мыши.'):
     raid.wave===2?'Жарокрыл стреляет с воздуха. Прячься за блоками или сбей его льдом.':
     'Врагов в волне — '+raid.total+'  ·  Босс на '+(raid.wave+5-raid.wave%5)+'-й'):
     raid.blocked?'Выйди на открытое место, чтобы враги смогли добраться до тебя.':
     raid.wave===1&&foes.some(m=>m.air&&m.windup>0)?'Ночной скат пикирует! Шагни в сторону.':'';
-  $('warden').hidden=!boss;
-  if(boss){
-    $('wardenHealth').textContent=boss.hp+' / '+boss.maxHP;
-    $('wardenMeter').style.width=boss.hp*100/boss.maxHP+'%';
-    $('wardenAlert').textContent=boss.windup>0?'Выйди из круга!  '+boss.windup.toFixed(1)+' с':boss.enraged?'Страж в ярости!':'';
-  }
+  bossBar(boss);
   drawRadar(foes);
 }
 
@@ -5770,7 +6186,7 @@ function readGuest(e,d){
 
 // Small, disposable snapshots of moving entities. Persistent changes travel
 // separately, so a busy connection can skip a frame without losing edits.
-const mobKinds=['zombie','cinderbug','warden','sheep','pig','cow','chicken','skate','flare'];
+const mobKinds=['zombie','cinderbug','warden','sheep','pig','cow','chicken','skate','flare','dragon'];
 function snapshot(){
   const {wave,phase,total,pending,cleared,time,duration,kills,best,boost,blocked}=raid;
   return {k:'state',cycle,raid:{wave,phase,total,pending,cleared,time,duration,kills,best,boost,blocked},
@@ -5778,8 +6194,9 @@ function snapshot(){
     actors:mobs.map(m=>[m.netID??=++net.seq,mobKinds.indexOf(m.type),...xyz(m),rounded(m.angle),m.hp,m.maxHP,
       rounded(m.step),rounded(m.walk),rounded(m.age),rounded(m.fuse),rounded(m.flash),rounded(m.frozen||0),+!!m.raid,
       rounded(m.windup||0),rounded(m.recovery||0),+!!m.enraged,
-      m.type==='warden'&&m.windup>0?[...xyz(m.impact),m.reach]:null,
-      m.air?[rounded(m.dash),rounded(m.tilt),rounded(m.bank)]:null]),
+      m.boss&&m.windup>0&&m.attack!=='breath'?[...xyz(m.impact),m.reach]:null,
+      m.air?[rounded(m.dash),rounded(m.tilt),rounded(m.bank)]:null,
+      m.type==='dragon'?[m.attack,rounded(m.iceWard)]:null]),
     placed:fixtures.map(f=>[f.plan.id,f.x,f.y,f.z,rounded(f.charge),f.owner]),
     loot:drops.filter(d=>d.mesh.visible&&distance(d,nearestPlayer(d,true))<60).slice(-360).map(d=>[d.netID??=++net.seq,d.id,...xyz(d),d.count]),
     shots:[...missiles,...hostileShots].map(m=>[...xyz(m.pos),...xyz(m.dir),m.s?.kind??'fire',m.color,m.size,m.speed]),
@@ -5828,20 +6245,26 @@ function readHost(d){
   const prevActors=new Map(mobs.map(m=>[m.netID,m]));mobs.length=0;
   let danger=false;
   for(const row of d.actors){
-    const [uid,type,x,y,z,angle,hp,maxHP,step,walk,age,fuse,flash,frozen,active,windup,recovery,enraged,impact,flight]=row;
+    const [uid,type,x,y,z,angle,hp,maxHP,step,walk,age,fuse,flash,frozen,active,windup,recovery,enraged,impact,flight,dragon]=row;
     if(!mobKinds[type])continue;
     let m=prevActors.get(uid);
     if(!m)m=spawnRaidMob(mobKinds[type],x,y,z,angle);else mobs.push(m);
+    if(m.type==='dragon'&&dragon){
+      [m.attack,m.iceWard]=dragon;
+      if(!m.netID||enraged&&!m.enraged)sound('dragon',x,y,z);
+    }
     Object.assign(m,{netID:uid,dest:{x,y,z,angle},hp,maxHP,step,walk,age,fuse,flash,frozen,raid:!!active,windup,recovery,enraged});
     if(m.air&&flight){
       [m.dash,m.tilt,m.bank]=flight;
       if(windup>0&&!m.windupSeen)sound(m.type,x,y,z);
-      if(m.dash>0&&m.windupSeen)sound('whoosh',x,y,z);
+      if(m.dash>0&&m.windupSeen)sound(m.attack==='breath'?'breath':'whoosh',x,y,z);
     }
     if(impact){
-      if(!m.windupSeen||m.windupSeen>windup+.5){
+      if(!m.impact||!m.windupSeen||m.windupSeen>windup+.5||
+        m.impact.x!==impact[0]||m.impact.z!==impact[2]){
         m.impact=vec(impact.slice(0,3));m.reach=impact[3];markDanger(m);
       }
+      warning.material.opacity=.75+.24*Math.cos(windup*18);
       danger=true;
     }
     m.windupSeen=windup;
