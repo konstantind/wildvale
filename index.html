@@ -104,6 +104,12 @@ input[type=range]{width:100%;margin:12px 0 0}
 #boardHint{display:flex;align-items:center;gap:5px}
 #boardHint.on{color:#8ffff6;text-shadow:0 0 7px #02c5fa,1px 2px #131331}
 #boardHint.on kbd{background:#96fff3;box-shadow:inset 0 -3px #389cb0,0 2px #0e1721}
+#lumenHint{position:absolute;bottom:24px;left:20px;display:flex;align-items:center;gap:7px;padding:5px 9px 5px 6px;background:#1c192be6;color:#ffefb5;border:2px solid #100f1e;box-shadow:inset 0 0 0 1px #866846;font-size:13px;text-shadow:1px 2px #15111e}
+#lumenHint.on{box-shadow:inset 0 0 0 1px #dca35f,0 0 12px #f4ad393b}
+#lumenHint.on kbd{background:#ffed93;box-shadow:inset 0 -3px #ce9237,0 2px #0e1721}
+#lumenHint img,.binding img[data-glyph="wisp"]{width:24px;height:24px}
+#lumenHint.on img{filter:drop-shadow(0 0 4px #ffae42)}
+@media(max-width:890px){#lumenHint{bottom:122px;left:10px;font-size:11px}}
 @media(max-width:690px),(max-height:750px){#beltTools img{display:none}#beltTools{font-size:11px;gap:4px}}
 @media(max-width:565px),(max-height:615px){#boardHint{position:absolute;right:0;bottom:calc(100% + 6px)}}
 #magicHud{position:absolute;top:21px;right:22px;border:3px solid #211827;background:linear-gradient(115deg,#291d3af5,#1e1c32eb);box-shadow:inset 0 0 0 2px #896248,0 4px #2118276e;min-width:237px;padding:13px 15px 11px;text-shadow:1px 2px #130e23}
@@ -435,6 +441,7 @@ input[type=range]{width:100%;margin:12px 0 0}
     </div>
   </div>
   <div id="fieldHint" hidden></div>
+  <div id="lumenHint" hidden><img data-glyph="wisp" alt=""><kbd>L</kbd> Люминес</div>
   <div id="magicHud">
     <div id="activeSpell">
       <div id="spellGlyph"><img id="activeIcon" alt=""><span id="spellStatus" hidden></span></div>
@@ -483,6 +490,7 @@ input[type=range]{width:100%;margin:12px 0 0}
       <span class="binding"><kbd>ПКМ</kbd> Поставить / открыть</span>
       <span class="binding"><kbd>1–9</kbd><span class="slash">/</span><kbd>Колесо</kbd> Предмет</span>
       <span class="binding"><kbd>B</kbd> Мастерская</span>
+      <span class="binding"><kbd>L</kbd><img data-glyph="wisp" alt="">Люминес</span>
     </div>
     <div class="row runeRow">
       <span class="binding"><kbd>Q</kbd><img data-glyph="emberOrb" alt="">Огонь</span>
@@ -1208,7 +1216,14 @@ scene.fog=new THREE.Fog(0xc3ebff,66,125);
 const atlas=new THREE.CanvasTexture(atlasCanvas);
 atlas.magFilter=atlas.minFilter=THREE.NearestFilter;atlas.generateMipmaps=false;
 const sunDir=new THREE.Vector3(),horizon=new THREE.Color(),zenith=new THREE.Color();
+// A 30³ light volume per player, packed as horizontal slices in one texture.
+const WISP_SIZE=30,WISP_RADIUS=12,WISP_AREA=WISP_SIZE**2,WISP_VOLUME=WISP_SIZE**3;
+const wispCells=new Uint8Array(4*WISP_VOLUME);
+const wispMask=new THREE.DataTexture(wispCells,WISP_AREA,WISP_SIZE*4,THREE.RedFormat);
+wispMask.magFilter=wispMask.minFilter=THREE.NearestFilter;wispMask.needsUpdate=true;
 const env={
+  wisps:{value:Array.from({length:4},()=>new THREE.Vector4(0,0,0,0))},
+  wispMask:{value:wispMask},wispCount:{value:0},
   tiles:{value:atlas}, horizon:{value:horizon},zenith:{value:zenith},sunDir:{value:sunDir},
   day:{value:1},clockTime:{value:0},fogFar:{value:125},under:{value:0}
 };
@@ -1223,6 +1238,7 @@ const facesShader={
     uniform float day;
     varying vec2 tc;
     varying vec3 lum,world;
+    varying vec4 surface;
     varying float sky;
     void main(){
       float f=info.z;
@@ -1240,6 +1256,7 @@ const facesShader={
       tc=(vec2(mod(info.x,8.),7.-floor(info.x/8.))+mix(vec2(.003),vec2(.997),corner))*.125;
       vec4 pos=modelMatrix*vec4(position/16.,1.);
       world=pos.xyz;
+      surface=vec4(normalDir,info.w/255.);
       gl_Position=projectionMatrix*viewMatrix*pos;
     }`,
   fragmentShader:`
@@ -1247,6 +1264,10 @@ const facesShader={
     uniform vec3 horizon,zenith,sunDir;
     uniform sampler2D sunDepth;
     uniform vec4 hotspot;
+    uniform vec4 wisps[4];
+    uniform sampler2D wispMask;
+    uniform int wispCount;
+    varying vec4 surface;
     uniform vec3 magicTint;
     uniform mat4 toSun;
     uniform float fogFar,clockTime,under;
@@ -1274,6 +1295,26 @@ const facesShader={
         float z=texture2D(sunDepth,st.xy).r;
         float shade=step(z+.00082,st.z)*(1.-smoothstep(27.,38.,d))*smoothstep(.045,.28,sunDir.y);
         color*=1.-vec3(.295,.233,.15)*shade*sky;
+      }
+      if(wispCount>0){
+        const float span=${WISP_SIZE}.;
+        const float radius=${WISP_RADIUS}.;
+        vec3 cell=floor(world+surface.xyz*.02);
+        for(int i=0;i<4;i++){
+          if(i>=wispCount)break;
+          vec3 ray=wisps[i].xyz-world;
+          float dist2=dot(ray,ray);
+          if(dist2>=radius*radius)continue;
+          vec3 p=cell-floor(wisps[i].xyz)+span*.5;
+          vec2 uv=vec2((p.x+p.z*span+.5)/(span*span),(p.y+float(i)*span+.5)/(span*4.));
+          float access=texture2D(wispMask,uv).r;
+          float dist=sqrt(dist2);
+          float incidence=max(0.,dot(surface.xyz,ray)/max(.001,dist));
+          float power=access*wisps[i].w*(1.-smoothstep(1.5,radius,dist));
+          vec3 tint=mix(vec3(1.4,1.22,.83),vec3(.92,1.,1.15),smoothstep(1.,11.,dist));
+          vec3 lit=texel.rgb*tint*power*(.69+.31*incidence)*surface.w;
+          color=max(color,lit);
+        }
       }
       if(hotspot.w>0.){
         float power=1.-smoothstep(0.,hotspot.w,distance(world,hotspot.xyz));
@@ -1424,8 +1465,61 @@ function packedLight(x,y,z){
   return chunkAt(x,z)?.lights?.[indexOfBlock(x,y,z)]??0;
 }
 function skyAt(x,y,z){return packedLight(x,y,z)>>4}
+// Recalculate only when a light crosses a voxel or nearby terrain changes.
+// Directly reachable cells receive full light. A detour around a corner
+// softens the glow, and completely sealed rooms stay dark.
+const lightOrigins=Array(4).fill(null),lightQueue=new Uint16Array(WISP_VOLUME);
+const lightSteps=new Uint8Array(WISP_VOLUME),neighbors=[1,-1,WISP_SIZE,-WISP_SIZE,WISP_AREA,-WISP_AREA];
+function dirtyLanterns(cx,cz){
+  for(let i=0;i<4;i++){
+    const p=lightOrigins[i];
+    if(p&&Math.abs(cx*16+7.5-p.x)<23&&Math.abs(cz*16+7.5-p.z)<23)lightOrigins[i]=null;
+  }
+}
+function fillLantern(i,lamp){
+  const x=Math.floor(lamp.x),y=Math.floor(lamp.y),z=Math.floor(lamp.z),prev=lightOrigins[i];
+  if(prev&&prev.x===x&&prev.y===y&&prev.z===z)return;
+  lightOrigins[i]={x,y,z};
+  const S=WISP_SIZE,H=S/2,A=WISP_AREA,base=i*WISP_VOLUME;
+  wispCells.fill(0,base,base+WISP_VOLUME);
+  // Read each column once. The empty one-cell border bounds the flood.
+  lightSteps.fill(255);
+  for(let v=1;v<S-1;v++)for(let u=1;u<S-1;u++){
+    const wx=x+u-H,wz=z+v-H,c=chunkAt(wx,wz);
+    if(!c?.ready)continue;
+    const block=indexOfBlock(wx,0,wz);
+    for(let j=1;j<S-1;j++){
+      const wy=y+j-H;
+      if(wy>=96||wy>=0&&!isSolid(c.blocks[block+256*wy]))lightSteps[u+v*S+j*A]=0;
+    }
+  }
+  let head=0,tail=0;
+  const seed=H*(1+S+A);
+  if(lightSteps[seed]===0){lightQueue[tail++]=seed;lightSteps[seed]=1}
+  while(head<tail){
+    const cell=lightQueue[head++],steps=lightSteps[cell]-1;
+    const dx=Math.abs(cell%S-H),dz=Math.abs(Math.floor(cell/S)%S-H),dy=Math.abs(Math.floor(cell/A)-H);
+    if(dx*dx+dy*dy+dz*dz>=(H-1)**2||steps-dx-dy-dz>=8)continue;
+    wispCells[base+cell]=Math.max(0,255-32*(steps-dx-dy-dz));
+    for(const delta of neighbors){
+      const next=cell+delta;
+      if(lightSteps[next]===0){lightSteps[next]=steps+2;lightQueue[tail++]=next}
+    }
+  }
+  wispMask.needsUpdate=true;
+}
 function lightAt(x,y,z){
-  const n=packedLight(x,y,z);return Math.max((n>>4)*daylight,n&15);
+  const n=packedLight(x,y,z);let value=Math.max((n>>4)*daylight,n&15);
+  for(let i=0;i<env.wispCount.value;i++){
+    const p=env.wisps.value[i],r=Math.max(0,Math.hypot(x-p.x,y-p.y,z-p.z)-1.5)/(WISP_RADIUS-1.5);
+    if(r>=1)continue;
+    const u=Math.floor(x)-Math.floor(p.x)+WISP_SIZE/2;
+    const v=Math.floor(z)-Math.floor(p.z)+WISP_SIZE/2;
+    const j=Math.floor(y)-Math.floor(p.y)+WISP_SIZE/2;
+    const access=wispCells[i*WISP_VOLUME+u+v*WISP_SIZE+j*WISP_AREA];
+    value=Math.max(value,15*p.w*(1-r*r*(3-2*r))*access/255);
+  }
+  return value;
 }
 const workerURL=URL.createObjectURL(new Blob([generate.toString(),'\n',tileFor.toString(),
   '\n(',terrainWorker.toString(),')();'],{type:'text/javascript'}));
@@ -1513,6 +1607,7 @@ function stream(dt){
     const data=finished.shift(),c=chunks.get(data.key);
     pending.delete(data.key);
     if(!c||data.rev!==c.rev)continue;
+    if(!c.ready)dirtyLanterns(c.cx,c.cz);
     freeMeshes(c);
     c.blocks=data.blocks;c.biomes=data.biomes;c.lights=data.lights;c.ready=true;
     attach(c,data.opaque,terrainMat);attach(c,data.water,waterMat);
@@ -1553,6 +1648,7 @@ function editBlocks(changes){
     }
   }
   if(jobs.length){
+    for(const c of affected)dirtyLanterns(c.cx,c.cz);
     if(hosting())sendParty({k:'blocks',rows:changes});
     if(!visiting())inspectSupports();
     worker.postMessage({changes:jobs});
@@ -1566,7 +1662,7 @@ function editBlocks(changes){
 // Player physics. Coordinates describe the center of the feet. Resolve one
 // axis at a time, subdividing large movements to avoid tunneling.
 const player={x:.5,y:70,z:.5,vx:0,vy:0,vz:0,radius:.30,height:1.8,grounded:false,hp:20,
-  board:false,boost:false,airJump:false,stepOffset:0};
+  board:false,boost:false,airJump:false,lumen:false,stepOffset:0};
 const glideSpeed=8.6,boostSpeed=13.2;
 let rideView=0,boostView=0;
 let yaw=START_YAW,pitch=START_PITCH,walking=0,stepsTaken=0,sway=0,swing=0,
@@ -3799,6 +3895,115 @@ function sound(type,x=player.x,y=player.y,z=player.z){
   freq.connect(gain);gain.connect(audio.destination);src.start(now);src.stop(now+duration+.01);
 }
 
+const unitBox=new THREE.BoxGeometry();
+function colorBatch(root,boxes,glowing=false){
+  const cube=unitBox,v=cube.attributes.position;
+  const xyz=[],rgb=[],idx=[],tint=new THREE.Color(),shade=[.87,.71,1,.54,.97,.73];
+  for(const [x,y,z,w,h,d,color] of boxes){
+    const offset=xyz.length/3;
+    tint.setHex(color);
+    for(let j=0;j<v.count;j++){
+      const gain=glowing?1:shade[j>>2];
+      xyz.push(x+v.getX(j)*w,y+v.getY(j)*h,z+v.getZ(j)*d);
+      rgb.push(tint.r*gain,tint.g*gain,tint.b*gain);
+    }
+    for(const i of cube.index.array)idx.push(offset+i);
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+  geometry.setIndex(idx);
+  const material=new THREE.MeshBasicMaterial({vertexColors:true});
+  root.add(new THREE.Mesh(geometry,material));
+  return material;
+}
+
+// Lumines. Each companion has a warm core, two articulated wings and a halo.
+// The four rigs are reused as players join, dismiss or summon their lights.
+const fireflies=[];
+function makeFirefly(){
+  const root=new THREE.Group(),wings=[];
+  root.name='lumen';scene.add(root);
+  const ink=0x302043,amber=0xff952d,sun=0xffe055,cream=0xffffc3;
+  const body=[
+    [0,-.041,-.015,.15,.13,.14,amber],[0,-.037,-.01,.162,.083,.15,sun],
+    [0,-.055,.006,.118,.098,.139,cream],[0,.013,.008,.148,.029,.127,ink],
+    [0,.068,.017,.19,.103,.15,amber],[0,.074,.026,.173,.089,.15,sun],
+    [0,.087,.033,.162,.053,.141,cream]
+  ];
+  for(const s of [-1,1]){
+    body.push([s*.042,.075,.108,.028,.045,.02,ink],[s*.046,.084,.12,.011,.013,.009,0xffffff],
+      [s*.066,.048,.105,.03,.014,.013,0xff7748],[s*.048,.135,.023,.017,.046,.017,ink],
+      [s*.067,.154,.023,.036,.014,.017,ink],[s*.086,.163,.023,.03,.034,.03,sun]);
+    const wing=new THREE.Group();wing.position.set(.058*s,.014,-.044);
+    root.add(wing);wings.push(wing);
+    const mat=colorBatch(wing,[
+      [s*.065,.02,0,.118,.067,.027,0x55ccd6],[s*.135,.047,0,.087,.076,.026,0x87faff],
+      [s*.102,.071,.002,.111,.025,.023,0xd3fffc],[s*.175,.079,.003,.036,.035,.021,0xf2ffff],
+      [s*.065,-.047,0,.093,.041,.025,0x61e5e7],[s*.118,-.06,0,.042,.044,.024,0xc0fff9]
+    ],true);
+    mat.transparent=true;mat.opacity=.86;mat.depthWrite=false;
+  }
+  colorBatch(root,body,true);
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+  const ctx=canvas.getContext('2d'),g=ctx.createRadialGradient(32,32,0,32,32,32);
+  g.addColorStop(0,'#ffffcd');g.addColorStop(.21,'#ffd2509c');g.addColorStop(.48,'#ffb02443');g.addColorStop(1,'#ff960000');
+  ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
+  const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(canvas),depthWrite:false,blending:THREE.AdditiveBlending}));
+  root.add(halo);halo.position.set(0,-.025,-.113);
+  return {root,wings,halo,owner:null};
+}
+function toggleLumen(){
+  player.lumen=!player.lumen;
+  chime(player.lumen?880:440,.042,.46);
+  if(player.lumen)chime(1318,.022,.7);
+  brief(player.lumen?'Люминес · Светлячок рядом':'Люминес погас',1300);
+}
+const shoulder=new THREE.Vector3(),flutter=new THREE.Vector3(),wispScreen=new THREE.Vector3();
+const firstView=b=>b===player?!showMage:b.firstView;
+function updateLumens(dt){
+  let count=0;
+  for(const b of partyBodies()){
+    if(!b.lumen||b.hp<=0||count>=4)continue;
+    const rig=fireflies[count]??=makeFirefly();
+    const {root,wings,halo}=rig,local=b===player;
+    const t=elapsed+(bodyId(b)||1)*1.9,angle=local?yaw:b.yaw;
+    shoulder.set(b.x,b.y+1.52+(b.board?.16:0),b.z);
+    // Fly clear of the orbiting runes, or scout a little ahead in first person.
+    if(firstView(b))flutter.set(-1+.12*Math.sin(1.6*t),.2+.11*Math.sin(2.8*t),-1.48+.11*Math.cos(1.3*t));
+    else flutter.set(-1.64+.16*Math.sin(1.6*t),.34+.16*Math.sin(2.8*t),-.92+.2*Math.cos(1.3*t));
+    flutter.applyAxisAngle(axisY,angle);
+    // Keep the entire flight path on the player's side of the nearest wall.
+    if(rig.owner===b&&root.position.distanceToSquared(shoulder)<6.25){
+      flutter.add(shoulder).lerp(root.position,Math.exp(-dt*(local?19:11))).sub(shoulder);
+    }
+    rig.owner=b;
+    const reach=flutter.length();flutter.normalize();
+    const wall=cast(shoulder,flutter,reach+.2,true);
+    const offset=wall?Math.max(0,wall.dist-.2):reach;
+    root.position.copy(shoulder).addScaledVector(flutter,offset);
+    const p=root.position,dist=p.distanceTo(camera.position);
+    wispScreen.copy(p).project(camera);
+    const clearance=Math.hypot(wispScreen.x*camera.aspect,wispScreen.y);
+    root.visible=dist>.65&&offset>.36&&clearance>.13;
+    root.scale.setScalar(Math.min(1,dist*.23)*THREE.MathUtils.smoothstep(clearance,.13,.33));
+    root.rotation.set(-.12+.09*Math.sin(t*3),angle+.25*Math.sin(t*2),.12*Math.cos(t*2.9),'YXZ');
+    wings[1].rotation.z=.34+.61*Math.sin(t*26);wings[0].rotation.z=-wings[1].rotation.z;
+    halo.scale.setScalar(1.28+.13*Math.cos(t*5));
+    if(root.visible&&dist>2&&Math.random()<dt*5)burst(p.x,p.y-.08,p.z,0xffdc64,1,true);
+    const lamp=env.wisps.value[count].set(p.x,p.y,p.z,1);
+    fillLantern(count++,lamp);
+  }
+  for(let i=count;i<env.wispCount.value;i++){
+    fireflies[i].root.visible=false;fireflies[i].owner=lightOrigins[i]=null;
+    env.wisps.value[i].w=0;
+  }
+  env.wispCount.value=count;
+  const hint=$('lumenHint');
+  hint.hidden=player.hp<=0||!player.lumen&&lightAt(player.x,player.y+1.5,player.z)>5;
+  hint.classList.toggle('on',player.lumen);
+}
+
 function makeHoverboard(){
   // Local block coordinates. Flat footbed at y=0, compass nose toward -Z.
   const root=new THREE.Group();
@@ -3856,29 +4061,9 @@ function makeHoverboard(){
   }
 
   // Two indexed batches for the hull and the pulsing runes, one for sparks.
-  const cube=new THREE.BoxGeometry(),v=cube.attributes.position;
-  function batch(boxes,glowing){
-    const xyz=[],rgb=[],idx=[],tint=new THREE.Color(),shade=[.87,.71,1,.54,.97,.73];
-    for(const [x,y,z,w,h,d,color] of boxes){
-      const offset=xyz.length/3;
-      tint.setHex(color);
-      for(let j=0;j<v.count;j++){
-        const gain=glowing?1:shade[j>>2];
-        xyz.push(x+v.getX(j)*w,y+v.getY(j)*h,z+v.getZ(j)*d);
-        rgb.push(tint.r*gain,tint.g*gain,tint.b*gain);
-      }
-      for(const i of cube.index.array)idx.push(offset+i);
-    }
-    const geometry=new THREE.BufferGeometry();
-    geometry.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
-    geometry.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
-    geometry.setIndex(idx);
-    const material=new THREE.MeshBasicMaterial({vertexColors:true});
-    root.add(new THREE.Mesh(geometry,material));
-    return material;
-  }
-  batch(deck,false);
-  const glow=batch(light,true);
+  colorBatch(root,deck);
+  const glow=colorBatch(root,light,true);
+  const cube=unitBox;
   const sparks=new THREE.InstancedMesh(cube,new THREE.MeshBasicMaterial({color:ice}),10);
   sparks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   sparks.frustumCulled=false;
@@ -4681,6 +4866,14 @@ const spellIcons=(()=>{
   stamp(8,4,['...0','..050','.06460','0749470','.06460','..050','...0'],frost);
   stamp(14,15,['244','355','355','244','24.'],volt);
   sparkle(5,2,gold);sparkle(18,2,gold);finish('book');
+  stamp(2,2,[
+    '......55....55......','.......0....0.......','.......100001.......',
+    '.88...25566552...88.','87988.56777765.88978','87778857077075887778',
+    '98877757077075777889','.988772555555277889.','...99880000008899...',
+    '.887782566665287788.','87789256777765298778','899..2567777652..998',
+    '.....2567777652.....','......25666652......','.......255552.......',
+    '........2222........'],[ink,0x93542b,0xff912b,0,0,0xffd64b,0xffef7b,0xffffda,0xa0f6ff,0x389ebe]);
+  sparkle(6,19,gold);sparkle(18,16,gold);finish('wisp');
   return out;
 })();
 
@@ -6181,7 +6374,7 @@ function sendParty(data,to){
 function peerAdd({id,name}){
   if(net.peers.has(id))return;
   const body=id===net.id?player:{slot:id,x:.5,y:player.y,z:.5,height:1.8,radius:.3,hp:20,grounded:true,
-    vx:0,vy:0,vz:0,yaw:START_YAW,pitch:-.235,cast:0,arcane:true,combo:'QQQ',item:0};
+    vx:0,vy:0,vz:0,yaw:START_YAW,pitch:-.235,cast:0,lumen:false,arcane:true,combo:'QQQ',item:0};
   net.peers.set(id,{id,name,body,viewer:null});
 }
 function inviteCode(){
@@ -6319,7 +6512,8 @@ function partyStart(){
   mode='party';lock();
 }
 // Keep the pose packet at 15 fields. The low bit remains the ground flag.
-const movementFlags=b=>+!!b.grounded|(b.board?2:0)|(b.boost?4:0)|(b.airJump?8:0);
+const movementFlags=b=>+!!b.grounded|(b.board?2:0)|(b.boost?4:0)|(b.airJump?8:0)|
+  (b.lumen?16:0)|(b.lumen&&firstView(b)?32:0);
 function pose(){
   return [...xyz(player),rounded(yaw),rounded(pitch),rounded(player.vx),rounded(player.vy),rounded(player.vz),
     movementFlags(player),+arcane,formula,viewID,rounded(castPhase),+(mode==='play'&&keys.has('KeyH')),rounded(swing)];
@@ -6345,7 +6539,7 @@ function acceptPose(b,a,check){
   }
   Object.assign(b,{x,y,z,yaw:yaw%6.283185307,pitch:Math.max(-1.57,Math.min(1.57,pitch)),vx:Math.max(-limit,Math.min(limit,vx)),
     vy:Math.max(-48,Math.min(10,vy)),vz:Math.max(-limit,Math.min(limit,vz)),grounded:!!(a[8]&1),arcane:!!a[9],
-    board,boost,airJump:!!(a[8]&8),
+    board,boost,airJump:!!(a[8]&8),lumen:!!(a[8]&16),firstView:!!(a[8]&32),
     combo:a[10],item:itemOK(a[11])?a[11]:0,cast:Math.max(0,Math.min(1,a[12])),help:!!a[13],
     swing:Number.isFinite(a[14])?Math.max(0,Math.min(1,a[14])):0});
 }
@@ -6782,6 +6976,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyX'){stow();return}
   if(e.code==='Tab'){openTome();return}
   if(e.code==='KeyC'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();toggleBoard();return}
+  if(e.code==='KeyL'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();toggleLumen();return}
   if(e.code==='KeyV'){thirdPerson=!thirdPerson;armLength=5;aimCamera();return}
   if(e.code==='KeyG'){equipMagic(!arcane);chime(330);return}
   if(/^Key[QRF]$/.test(e.code)){addRune(e.code[3]);return}
@@ -6814,7 +7009,7 @@ function frame(now){
     if(!net.running||chunkAt(player.x,player.z)?.ready){
       for(let i=0;i<steps;i++)updatePlayer(dt/steps);
     }
-    aimCamera(dt);atmosphere(dt);
+    aimCamera(dt);atmosphere(dt);updateLumens(dt);
     if(mode==='play'||playingTogether()){
       if(mode==='play'&&player.hp>0)interact(dt);
       if(visiting()){
