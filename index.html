@@ -98,9 +98,14 @@ input[type=range]{width:100%;margin:12px 0 0}
 #menu.pause .go,#menu.dead .go{width:min(90vw,clamp(290px,38vh,390px))}
 #menu.pause #actionText,#menu.dead #actionText{max-width:76%;height:34%}
 #hud.casting #hot .active{outline:none;box-shadow:inset 0 0 0 2px #fff9d879,inset 0 -4px #160f136b;background:#24242b75}
-#beltTools{position:absolute;right:2px;top:-1px;display:flex;align-items:center;gap:7px;color:#fffcdd;font-size:13px;text-shadow:1px 2px #1a1524,0 1px 5px #12101d}
+#beltTools{position:absolute;right:2px;top:-1px;display:flex;align-items:center;gap:6px;color:#fffcdd;font-size:12px;text-shadow:1px 2px #1a1524,0 1px 5px #12101d}
 #beltTools kbd{font-size:11px}
 #beltTools img{width:23px}
+#boardHint{display:flex;align-items:center;gap:5px}
+#boardHint.on{color:#8ffff6;text-shadow:0 0 7px #02c5fa,1px 2px #131331}
+#boardHint.on kbd{background:#96fff3;box-shadow:inset 0 -3px #389cb0,0 2px #0e1721}
+@media(max-width:690px),(max-height:750px){#beltTools img{display:none}#beltTools{font-size:11px;gap:4px}}
+@media(max-width:565px),(max-height:615px){#boardHint{position:absolute;right:0;bottom:calc(100% + 6px)}}
 #magicHud{position:absolute;top:21px;right:22px;border:3px solid #211827;background:linear-gradient(115deg,#291d3af5,#1e1c32eb);box-shadow:inset 0 0 0 2px #896248,0 4px #2118276e;min-width:237px;padding:13px 15px 11px;text-shadow:1px 2px #130e23}
 #magicHud:before,#magicHud:after{content:'';position:absolute;top:-3px;width:7px;height:7px;background:#ffe5a0;border:2px solid #583727}
 #magicHud:before{left:-3px}#magicHud:after{right:-3px}
@@ -442,7 +447,7 @@ input[type=range]{width:100%;margin:12px 0 0}
   <svg id="cross" viewBox="0 0 19 19"><path d="M8 0h3v8h8v3h-8v8H8v-8H0V8h8z" fill="#fffffff5"/></svg>
   <div id="progress" hidden><div></div></div>
   <div id="foe" hidden><div></div></div>
-  <div id="belt"><div id="beltTools"><kbd>G</kbd><span id="beltMode"></span><img data-glyph="book" alt=""><kbd>V</kbd> Камера</div><div id="notice"></div><div id="hearts"></div><div id="hot"></div></div>
+  <div id="belt"><div id="beltTools"><span id="boardHint"><kbd>C</kbd><span>Скейт</span></span><kbd>G</kbd><span id="beltMode"></span><img data-glyph="book" alt=""><kbd>V</kbd> Камера</div><div id="notice"></div><div id="hearts"></div><div id="hot"></div></div>
 </div>
 <div id="menu" class="screen">
   <canvas id="logo" role="img" aria-label="Wildvale"></canvas>
@@ -466,8 +471,9 @@ input[type=range]{width:100%;margin:12px 0 0}
   <div id="controls">
     <div class="row">
       <span class="binding"><kbd>W A S D</kbd> Ходьба</span>
-      <span class="binding"><kbd>Space</kbd> Прыжок</span>
-      <span class="binding"><kbd>Shift</kbd> Бег</span>
+      <span class="binding"><kbd>Space</kbd> ×2 Двойной прыжок</span>
+      <span class="binding"><kbd>C</kbd> Скейт</span>
+      <span class="binding"><kbd>Shift</kbd> Ускорение</span>
       <span class="binding"><kbd>V</kbd> Камера</span>
       <span class="binding"><kbd>E</kbd> Инвентарь</span>
       <span class="binding"><kbd>Esc</kbd> Пауза</span>
@@ -566,7 +572,7 @@ input[type=range]{width:100%;margin:12px 0 0}
       <div id="directAccept" hidden>
         <strong>2 · Вставь ответ друга</strong>
         <div class="directRow">
-          <input id="directReply" autocomplete="off" spellcheck="false" maxlength="22010" aria-label="Ответ друга" placeholder="Код ответа WV1-…">
+          <input id="directReply" autocomplete="off" spellcheck="false" maxlength="24000" aria-label="Ответ друга" placeholder="Код ответа WV2-…">
           <button class="partyGreen" id="directConfirm">Подключить</button>
         </div>
       </div>
@@ -1559,7 +1565,10 @@ function editBlocks(changes){
 
 // Player physics. Coordinates describe the center of the feet. Resolve one
 // axis at a time, subdividing large movements to avoid tunneling.
-const player={x:.5,y:70,z:.5,vx:0,vy:0,vz:0,radius:.30,height:1.8,grounded:false,hp:20};
+const player={x:.5,y:70,z:.5,vx:0,vy:0,vz:0,radius:.30,height:1.8,grounded:false,hp:20,
+  board:false,boost:false,airJump:false,stepOffset:0};
+const glideSpeed=8.6,boostSpeed=13.2;
+let rideView=0,boostView=0;
 let yaw=START_YAW,pitch=START_PITCH,walking=0,stepsTaken=0,sway=0,swing=0,
   hurtCooldown=0,regen=0,peakY=0,jumpBuffer=0,coyote=0,softLanding=false;
 const keys=new Set(),EPS=.00001;
@@ -1588,6 +1597,7 @@ function overlaps(b,x,y,z){
   return x+1>b.x-b.radius&&x<b.x+b.radius&&z+1>b.z-b.radius&&z<b.z+b.radius&&y+1>b.y&&y<b.y+b.height;
 }
 function respawnHere(){
+  resetRide();
   if(duel)endDuel();
   let y=95;
   while(y>0&&!isSolid(getBlock(.5,y,.5))&&getBlock(.5,y,.5)!==8)y--;
@@ -1601,32 +1611,83 @@ function hurtPlayer(amount){
   player.hp=Math.max(0,player.hp-amount);hurtCooldown=.65;regen=0;
   $('hit').animate([{opacity:1},{opacity:0}],{duration:380});
   sound('hurt');healthBar();
-  if(player.hp===0){if(hosting()){player.down=true;resetInput()}else openMenu('dead')}
+  if(player.hp===0){resetRide();if(hosting()){player.down=true;resetInput()}else openMenu('dead')}
+}
+function resetRide(){
+  player.board=player.boost=player.airJump=false;
+  player.stepOffset=jumpBuffer=coyote=rideView=boostView=0;
+  boardHint();
+}
+function boardHint(){
+  const hint=$('boardHint'),label=player.board?'Сойти':'Скейт';
+  hint.classList.toggle('on',player.board);
+  if(hint.lastElementChild.textContent!==label)hint.lastElementChild.textContent=label;
+}
+function toggleBoard(){
+  player.board=!player.board;player.boost=false;
+  boardHint();chime(player.board?659:392,.05,.22);sound('whoosh');
+  burst(player.x,player.y+.22,player.z,0x55ffef,11,true);
+  brief(player.board?'Скейт · Shift для разгона':'Пешком',1350);
+}
+// Only lift onto a one-block ledge if both the overhead space and the
+// destination are clear. The visual suspension catches up over a few frames.
+function rideStep(p,dt,x,z,vx,vz){
+  if((vx===p.vx&&vz===p.vz)||!p.grounded)return;
+  const dx=vx===p.vx?0:vx*dt,dz=vz===p.vz?0:vz*dt;
+  const nx=p.x+dx,nz=p.z+dz,r=p.radius-EPS,top=p.y+p.height+1-EPS;
+  for(let i=Math.floor(Math.min(nx,x)-r);i<=Math.max(nx,x)+r;i++)
+    for(let j=Math.floor(Math.min(nz,z)-r);j<=Math.max(nz,z)+r;j++)
+      for(let y=Math.floor(p.y+1);y<=top;y++)if(isSolid(getBlock(i,y,j)))return;
+  p.x=nx;p.z=nz;p.y+=1;p.vx=vx;p.vz=vz;
+  p.stepOffset=Math.min(1,p.stepOffset+1);
 }
 function updatePlayer(dt){
   const p=player,inWater=getBlock(p.x,p.y+.36,p.z)===8;
   const w=+keys.has('KeyW')-keys.has('KeyS'),s=+keys.has('KeyD')-keys.has('KeyA');
   const sprint=['ShiftLeft','ShiftRight','ControlLeft','ControlRight'].some(k=>keys.has(k));
-  const speed=(inWater?3.2:sprint?7.2:4.8)/Math.max(1,Math.hypot(w,s));
-  const mix=1-Math.exp(-dt*(p.grounded?23:inWater?9:7));
+  const boost=p.board&&sprint&&!!(w||s)&&!inWater;
+  const speed=(inWater?3.2:p.board?boost?boostSpeed:glideSpeed:sprint?7.2:4.8)/Math.max(1,Math.hypot(w,s));
+  const mix=1-Math.exp(-dt*(inWater?9:p.board?12:p.grounded?23:7));
   p.vx+=((s*Math.cos(yaw)-w*Math.sin(yaw))*speed-p.vx)*mix;
   p.vz+=((-w*Math.cos(yaw)-s*Math.sin(yaw))*speed-p.vz)*mix;
-  if(p.grounded)coyote=.1;else coyote-=dt;
+  if(p.grounded){coyote=.1;p.airJump=false}else coyote=Math.max(0,coyote-dt);
   if(inWater){
-    p.vy=keys.has('Space')?(getBlock(p.x,p.y+1,p.z)===8?4.8:8.7):Math.max(-3,p.vy-10*dt);
-    peakY=p.y;softLanding=false;
+    p.vy=p.board?5:keys.has('Space')?(getBlock(p.x,p.y+1,p.z)===8?4.8:8.7):Math.max(-3,p.vy-10*dt);
+    peakY=p.y;softLanding=false;coyote=0;p.airJump=true;
   }else{
     if(coyote>0&&(jumpBuffer>0||keys.has('Space'))){p.vy=8.6;jumpBuffer=coyote=0}
+    else if(jumpBuffer>0&&!p.airJump){
+      p.airJump=true;jumpBuffer=0;p.vy=8.6;peakY=p.y;
+      burst(p.x,p.y+.2,p.z,p.board?0x5bfff2:0xc992ff,11);chime(784,.05,.21);
+    }
     p.vy=Math.max(-48,p.vy-26*dt);
   }
   jumpBuffer-=dt;
+  const {x,y,z,vx,vz,grounded}=p;
   moveBody(p,dt);
+  p.stepOffset*=Math.exp(-dt*17);
+  if(p.board&&grounded&&!inWater)rideStep(p,dt,x,z,vx,vz);
+  // Skim the surface of water. Switching boards never grants another jump.
+  if(p.board&&!p.grounded&&p.vy<=0&&getBlock(p.x,p.y-.02,p.z)===8){
+    const surface=Math.floor(p.y-.02)+1;
+    if(!getBlock(p.x,surface,p.z)&&y>=surface-.37){
+      p.y=surface;p.vy=0;p.grounded=true;peakY=surface;
+    }
+  }
+  const accelerating=boost&&Math.hypot(p.vx,p.vz)>1;
+  if(accelerating&&!p.boost)sound('whoosh');
+  p.boost=accelerating;
+  rideView+=(+p.board-rideView)*(1-Math.exp(-dt*12));
+  boostView+=(+p.boost-boostView)*(1-Math.exp(-dt*8));
   peakY=Math.max(peakY,p.y);
   if(p.grounded){
-    if(peakY-p.y>3.01&&!inWater&&!softLanding)hurtPlayer(Math.max(1,Math.round(peakY-p.y-3)));
+    if(peakY-p.y>3.01&&!inWater&&!softLanding){
+      if(p.board){burst(p.x,p.y+.13,p.z,0x6affe8,13);sound('frost')}
+      else hurtPlayer(Math.max(1,Math.round(peakY-p.y-3)));
+    }
     peakY=p.y;softLanding=false;
   }
-  const moving=(p.grounded||inWater)&&Math.hypot(p.vx,p.vz)>.65;
+  const moving=!p.board&&(p.grounded||inWater)&&Math.hypot(p.vx,p.vz)>.65;
   walking+=((moving?1:0)-walking)*Math.min(1,dt*11);
   const prev=Math.floor(stepsTaken/Math.PI);
   stepsTaken+=dt*Math.hypot(p.vx,p.vz)*1.78;
@@ -1640,14 +1701,17 @@ let thirdPerson=true,showMage=false,armLength=5,arcane=true,castPhase=0;
 const eyes=new THREE.Vector3(),boom=new THREE.Vector3(),probe=new THREE.Vector3();
 const axisY=new THREE.Vector3(0,1,0);
 function aimCamera(dt=1){
+  const fov=70+boostView*5;
+  if(Math.abs(camera.fov-fov)>.02){camera.fov=fov;camera.updateProjectionMatrix()}
   camera.rotation.set(pitch,yaw,0,'YXZ');
-  eyes.set(player.x,player.y+1.62,player.z);
+  eyes.set(player.x,player.y+1.62+rideView*.16,player.z);
   camera.position.copy(eyes);
   showMage=false;
   if(thirdPerson){
     const opening=mode==='menu'||mode==='settings'&&previousMenu==='menu';
     const offset=Math.min(1,camera.aspect/1.26);
-    boom.set((opening?1.96:1.08)*offset,opening?.06:.43,opening?4.82:4.21).applyQuaternion(camera.quaternion);
+    boom.set((opening?1.96:1.08+rideView*.24)*offset,opening?.06:.43-player.stepOffset*.63,
+      opening?4.82:4.21+rideView*1.03+boostView*.32).applyQuaternion(camera.quaternion);
     let allowed=boom.length();boom.normalize();
     const margin=Math.max(.15,camera.near*camera.aspect+.04);
     for(const x of [-margin,margin])for(const y of [-margin,margin])for(const z of [-margin,margin]){
@@ -1659,7 +1723,7 @@ function aimCamera(dt=1){
     if(armLength>1.17){
       camera.position.addScaledVector(boom,armLength);showMage=true;
     }
-  }else camera.position.y+=Math.sin(stepsTaken)*.034*walking;
+  }else camera.position.y+=Math.sin(stepsTaken)*.034*walking-player.stepOffset*.63;
   camera.updateMatrixWorld();
 }
 // First aim from the crosshair, then verify the line from eye level. This
@@ -3735,6 +3799,155 @@ function sound(type,x=player.x,y=player.y,z=player.z){
   freq.connect(gain);gain.connect(audio.destination);src.start(now);src.stop(now+duration+.01);
 }
 
+function makeHoverboard(){
+  // Local block coordinates. Flat footbed at y=0, compass nose toward -Z.
+  const root=new THREE.Group();
+  const dusk=0x1e183f,navy=0x31235f,iris=0x4c3393,violet=0x6544c3,lilac=0x9270ed,
+    brass=0xb36a24,gold=0xffbf42,sun=0xffe684,sea=0x168896,aqua=0x42ebdf,ice=0xcaffff;
+  const deck=[
+    [0,-.066,0,.554,.104,1.31,navy],[0,-.031,0,.558,.048,1.25,iris],
+    [0,-.015,0,.486,.03,1.22,violet],[0,-.124,0,.407,.05,1.34,dusk],
+    // Stepped prow with a golden point.
+    [0,-.022,-.673,.517,.116,.226,iris],[0,.008,-.807,.424,.109,.166,violet],
+    [0,.038,-.907,.313,.098,.116,iris],[0,.062,-.971,.179,.079,.077,gold],
+    [0,.084,-.987,.091,.05,.058,sun],
+    // Raised central tail and inset compass socket.
+    [0,-.021,.651,.547,.126,.184,iris],[0,.008,.755,.366,.12,.143,navy],
+    [0,.045,.749,.301,.054,.161,violet],[0,.058,.742,.138,.047,.142,brass],
+    [0,-.149,0,.264,.04,.418,brass],[0,-.158,0,.344,.045,.245,iris],
+    [0,-.166,0,.224,.056,.305,sea]
+  ];
+  const light=[
+    [0,.069,-.808,.049,.021,.203,ice],[0,.073,-.809,.238,.024,.046,aqua],
+    [0,.09,-.809,.082,.025,.092,ice],[0,.043,-.66,.047,.023,.099,aqua],
+    [0,.086,.751,.047,.018,.172,ice],[0,.087,.751,.231,.02,.046,aqua],
+    [0,.099,.751,.075,.016,.072,ice],[0,.002,.831,.062,.071,.016,aqua],
+    [0,-.193,0,.273,.022,.071,aqua],[0,-.192,0,.076,.026,.477,aqua],
+    [0,-.203,0,.105,.019,.105,ice]
+  ];
+  for(const s of [-1,1]){
+    deck.push(
+      [s*.269,-.021,0,.069,.042,1.234,gold],[s*.288,-.094,0,.059,.046,1.257,navy],
+      [s*.295,-.048,-.622,.077,.089,.215,violet],[s*.263,.007,-.706,.062,.066,.155,gold],
+      [s*.218,.026,-.813,.052,.082,.137,brass],[s*.168,.056,-.909,.049,.068,.107,gold],
+      [s*.199,-.024,0,.031,.052,1.155,iris],[s*.175,-.011,0,.016,.026,1.09,lilac],
+      // Swallowtail fins surround the two crystal drives.
+      [s*.279,-.012,.648,.117,.123,.285,violet],[s*.323,.027,.75,.084,.093,.239,iris],
+      [s*.342,.067,.799,.049,.052,.182,gold],[s*.319,.081,.886,.049,.05,.109,sun],
+      [s*.234,.031,.826,.138,.074,.209,iris],[s*.226,.059,.845,.083,.045,.176,lilac],
+      [s*.225,-.084,.737,.203,.157,.339,dusk],[s*.225,-.091,.877,.211,.139,.118,brass],
+      [s*.225,-.094,.908,.184,.128,.088,gold],[s*.225,-.095,.931,.146,.1,.062,sea],
+      [s*.225,-.162,.749,.12,.036,.204,iris],
+      // Side clasps and the gold steps of the undercarriage.
+      [s*.298,-.066,.028,.072,.113,.146,brass],[s*.334,-.066,.028,.026,.083,.091,gold],
+      [s*.189,-.129,.398,.098,.049,.159,iris],[s*.189,-.129,-.398,.098,.049,.159,iris]);
+    light.push(
+      [s*.293,-.057,0,.047,.029,1.159,aqua],[s*.314,-.055,-.485,.019,.025,.132,ice],
+      [s*.344,-.065,.028,.027,.055,.049,ice],[s*.308,-.057,-.648,.064,.034,.141,aqua],
+      [s*.234,-.025,-.787,.041,.039,.179,aqua],[s*.171,.009,-.92,.025,.043,.09,ice],
+      [s*.337,-.041,.658,.029,.045,.237,aqua],[s*.321,-.084,.792,.038,.037,.13,aqua],
+      [s*.225,-.095,.955,.128,.079,.036,aqua],[s*.225,-.095,.969,.072,.066,.022,ice],
+      [s*.225,-.176,.749,.078,.018,.164,aqua],[s*.189,-.152,.398,.044,.019,.105,aqua],
+      [s*.189,-.152,-.398,.044,.019,.105,aqua]);
+    for(const z of [-.501,.488]){
+      deck.push([s*.289,-.053,z,.081,.104,.052,gold]);
+      light.push([s*.084,.002,z,.074,.009,.033,aqua],[s*.036,.002,z-.034,.048,.009,.033,ice]);
+    }
+  }
+
+  // Two indexed batches for the hull and the pulsing runes, one for sparks.
+  const cube=new THREE.BoxGeometry(),v=cube.attributes.position;
+  function batch(boxes,glowing){
+    const xyz=[],rgb=[],idx=[],tint=new THREE.Color(),shade=[.87,.71,1,.54,.97,.73];
+    for(const [x,y,z,w,h,d,color] of boxes){
+      const offset=xyz.length/3;
+      tint.setHex(color);
+      for(let j=0;j<v.count;j++){
+        const gain=glowing?1:shade[j>>2];
+        xyz.push(x+v.getX(j)*w,y+v.getY(j)*h,z+v.getZ(j)*d);
+        rgb.push(tint.r*gain,tint.g*gain,tint.b*gain);
+      }
+      for(const i of cube.index.array)idx.push(offset+i);
+    }
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+    geometry.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+    geometry.setIndex(idx);
+    const material=new THREE.MeshBasicMaterial({vertexColors:true});
+    root.add(new THREE.Mesh(geometry,material));
+    return material;
+  }
+  batch(deck,false);
+  const glow=batch(light,true);
+  const sparks=new THREE.InstancedMesh(cube,new THREE.MeshBasicMaterial({color:ice}),10);
+  sparks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  sparks.frustumCulled=false;
+  root.add(sparks);
+  const pose=new THREE.Object3D();
+  function update(t,speed,boost){
+    const pulse=.5+.5*Math.sin(5.3*t);
+    glow.color.setRGB(.86+.27*pulse+boost*1.95,.87+.19*pulse+speed*.28+boost,.95+speed*.39+boost);
+    sparks.count=4+2*Math.round(1.5*(speed+boost));
+    for(let i=0;i<sparks.count;i++){
+      const side=i%2?1:-1,phase=(t*(1.9+i*.061)+i*.38197)%1;
+      const angle=i*2.39+phase*3.1,r=.021+phase*(.038+boost*.033);
+      pose.position.set(side*.225+r*Math.cos(angle),-.095+r*Math.sin(angle)-phase*.065,
+        .973+phase*(.073+.165*speed+.19*boost));
+      pose.rotation.set(angle,.67*angle,phase*4);
+      pose.scale.setScalar((.02+.013*boost)*Math.sin(phase*Math.PI));
+      pose.updateMatrix();
+      sparks.setMatrixAt(i,pose.matrix);
+    }
+    sparks.instanceMatrix.needsUpdate=true;
+  }
+  update(0,0,0);
+  return {root,update};
+}
+
+// Two tapered ribbons in world space follow the crystal drives through turns.
+function makeBoardTrail(){
+  const n=28,life=.32,geo=new THREE.BufferGeometry(),indices=[];
+  const xyz=new THREE.BufferAttribute(new Float32Array(n*4*3),3).setUsage(THREE.DynamicDrawUsage);
+  const rgba=new THREE.BufferAttribute(new Float32Array(n*4*4),4).setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position',xyz);geo.setAttribute('color',rgba);
+  for(let i=0;i<n-1;i++)for(let j of [0,2]){
+    const a=4*i+j;indices.push(a,a+1,a+4,a+1,a+5,a+4);
+  }
+  geo.setIndex(indices);
+  const mat=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,side:THREE.DoubleSide,depthWrite:false});
+  const mesh=new THREE.Mesh(geo,mat);mesh.name='boardTrail';
+  mesh.frustumCulled=mesh.visible=false;mesh.renderOrder=2;scene.add(mesh);
+  const history=Array.from({length:n},()=>({p:new THREE.Vector3(),side:new THREE.Vector3(),t:0}));
+  let count=0,time=0;
+  function reset(){count=0;mesh.visible=false}
+  function update(board,dt,boost){
+    time+=dt;
+    while(count&&time-history[count-1].t>life)count--;
+    if(boost>.1){
+      board.updateWorldMatrix(true,false);
+      const sample=history.pop();
+      sample.p.set(0,-.095,.98).applyMatrix4(board.matrixWorld);
+      sample.side.set(1,0,0).transformDirection(board.matrixWorld);
+      sample.t=time;sample.boost=boost;
+      if(count&&sample.p.distanceToSquared(history[0].p)>6)count=0;
+      if(count>1&&time-history[1].t<.014){history.push(history[0]);history[0]=sample}
+      else {history.unshift(sample);count=Math.min(n,count+1)}
+    }
+    mesh.visible=count>1;
+    if(!mesh.visible)return;
+    for(let i=0;i<count;i++){
+      const {p,side,t,boost}=history[i],a=(time-t)/life,f=1-a;
+      for(let j=0;j<4;j++){
+        const w=(j<2?-1:1)*(.225+.07*a)+(j%2?1:-1)*.063*f*boost;
+        xyz.setXYZ(i*4+j,p.x+side.x*w,p.y+side.y*w+.05*a*Math.sin(30*t+j%2),p.z+side.z*w);
+        rgba.setXYZW(i*4+j,.17+.25*a,.25+.75*f,1,.91*f*boost);
+      }
+    }
+    geo.setDrawRange(0,(count-1)*12);xyz.needsUpdate=rgba.needsUpdate=true;
+  }
+  return {update,reset,remove(){scene.remove(mesh);geo.dispose();mat.dispose()}};
+}
+
 // The Wayfinder. Local dimensions are in sixteenths of a block, facing -Z.
 const partyColors=['','#d7aeff','#6bffdf','#ff9274','#74bdff'];
 // The same character rig drives the local camera and every remote mage.
@@ -3804,6 +4017,9 @@ function makeMage(slot=1){
   }
   const root=group(scene),body=group(root),head=group(body,0,20,0);
   root.scale.setScalar(1/16);root.visible=false;
+  const stance=group(root),board=makeHoverboard(),trail=makeBoardTrail();
+  board.root.name='hoverboard';board.root.visible=false;stance.add(board.root);
+  let riding=0,boosting=0,heading=0,lean=0;
   const shadow=new THREE.Mesh(new THREE.CircleGeometry(1,12),new THREE.MeshBasicMaterial({
     transparent:true,depthWrite:false,color:0x160c2a,opacity:.32}));
   shadow.rotation.x=-PI/2;shadow.position.y=.2;shadow.scale.set(6.7,5.9,1);
@@ -3833,7 +4049,7 @@ function makeMage(slot=1){
 
   const legs=[],arms=[],forearms=[];
   for(const s of [-1,1]){
-    const leg=group(root,2.08*s,10,0);legs.push(leg);
+    const leg=group(stance,2.08*s,10,0);legs.push(leg);
     part(leg,[[0,-3,0,3.65,6,3.85,dusk],[0,-7.2,0,3.8,4.8,4.1,leather],
       [0,-5,0,4,1.3,4.35,ink],[0,-5.7,0,4,.56,4.35,gold],
       [0,-8.25,-.68,3.95,2.2,5.35,leather],[0,-9.6,-.66,4,.8,5.5,ink],
@@ -3904,30 +4120,51 @@ function makeMage(slot=1){
   let equipped=-1,time=0;
   function update(dt,visible,magic,colors,castPhase,down=false,remote=null){
     root.visible=visible;
-    if(!visible)return;
+    if(!visible){trail.reset();return}
     time+=dt;
-    const actor=remote||player,pace=down?0:remote?.walking??walking;
+    const actor=remote||player,ridingNow=actor.board&&!down;
+    const pace=down||ridingNow?0:remote?.walking??walking;
     const wave=sin(remote?.steps??stepsTaken)*pace,walk=pace*.64,air=actor.grounded||down?0:1;
     const itemID=down?0:remote?.item??viewID;
     if(down)magic=false;
     const power=magic?Math.max(0,castPhase):0,swipe=magic||down?0:sin((remote?.swing??swing)*PI);
     const level=.19+.81*lightAt(actor.x,actor.y+1.5,actor.z)/15;
     cloth.color.setRGB(level*.99,level,.10+.90*level);
-    root.position.set(actor.x,actor.y,actor.z);root.rotation.y=remote?.yaw??yaw;
+    root.position.set(actor.x,actor.y-(actor.stepOffset||0),actor.z);root.rotation.y=remote?.yaw??yaw;
     shadow.visible=!!actor.grounded;
+    const speed=Math.hypot(actor.vx,actor.vz),motion=Math.min(1,speed/glideSpeed);
+    const boost=ridingNow&&actor.boost&&speed>1;
+    riding=down?0:Math.min(1,Math.max(0,riding+(ridingNow?4.1:-5.5)*dt));
+    boosting+=((boost?1:0)-boosting)*(1-Math.exp(-11*dt));
+    const mount=riding*riding*(3-2*riding),hop=sin(PI*riding)*(ridingNow?4.3:2.4);
+    const lift=mount*(6.35+.53*sin(time*4.5));
+    const offset=Math.atan2(-actor.vx,-actor.vz)-root.rotation.y-heading;
+    const turn=ridingNow&&speed>.4?Math.atan2(sin(offset),cos(offset)):0;
+    heading+=turn*(1-Math.exp(-dt*12));
+    if(!riding)heading=0;
+    lean+=(Math.max(-.24,Math.min(.24,turn*.38))-lean)*(1-Math.exp(-dt*9));
+    const pitchBoard=Math.max(-.19,Math.min(.24,(actor.vy||0)*.023));
+    stance.position.y=lift;
+    stance.rotation.set(mount*(pitchBoard+.025*sin(4*time)+.034*boosting),heading*mount,lean*mount,'YXZ');
+    board.root.visible=riding>.01;board.root.scale.setScalar(16*mount);
+    if(board.root.visible)board.update(time,motion,boosting);
+    trail.update(board.root,dt,boost?boosting*mount:0);
+    shadow.scale.set(6.7+mount,5.9+mount*5,1);
     // Kneel with the shins folded back, head bowed and hands resting low.
-    body.position.y=(down?-5.7:0)+.17*sin(time*2.6)+.52*Math.abs(wave);
-    body.rotation.x=down?-.23:0;
-    body.rotation.y=wave*.077-.21*power;
+    body.position.y=(down?-5.7:0)+.17*sin(time*2.6)+.52*Math.abs(wave)+lift+hop-mount*(.64+.81*boosting);
+    body.rotation.x=down?-.23:-mount*(.035+.055*motion+.09*boosting);
+    body.rotation.z=lean*.6*mount;
+    body.rotation.y=wave*.077-.21*power+.43*mount;
     head.rotation.set((down?-.58:.54*(remote?.pitch??pitch))+.03*sin(time*1.7),-body.rotation.y,-wave*.033);
-    cape.rotation.x=down?-.53:-.14-walk*.74-.15*air+.06*sin(time*3.7)-.32*power;
-    cape.rotation.z=.064*wave;
-    hem.rotation.x=-.1+.17*sin(time*3.7-.98)-walk*.23;
+    cape.rotation.x=down?-.53:-.14-walk*.74-.15*air+.06*sin(time*3.7)-.32*power-mount*(.12+motion*.35+boosting*.3);
+    cape.rotation.z=.064*wave+lean*mount;
+    hem.rotation.x=-.1+.17*sin(time*3.7-.98)+.09*boosting*sin(time*9)-walk*.23-mount*.22*motion;
     for(let i=0;i<2;i++){
       const sign=i===0?-1:1;
-      legs[i].position.y=down?4.3:10;
-      legs[i].rotation.x=down?-1.5:sign*(wave*.64+air*.33);
-      arms[i].rotation.z=sign*(.09+.05*pace+(magic?.17:0)+power*.39);
+      legs[i].position.set(sign*(2.08-1.04*mount),down?4.3:10+hop-.53*mount,0);
+      legs[i].rotation.x=down?-1.5:sign*((wave*.64+air*.33)*(1-mount)+.35*mount);
+      legs[i].rotation.y=.52*mount;
+      arms[i].rotation.z=sign*(.09+.05*pace+(magic?.17:0)+power*.39+mount*(i?.05:.29+.14*boosting));
     }
     arms[0].rotation.x=.09+wave*.57+power*1.27;
     forearms[0].rotation.x=.17+power*.33;
@@ -3947,13 +4184,13 @@ function makeMage(slot=1){
     book.visible=!!magic;
     for(const o of orbs)o.parent.visible=!!magic;
     if(!magic)return;
-    book.position.set(12.5+.32*sin(time*1.7),19.05+.43*sin(time*3)+2.32*power,-3.68-2*power);
+    book.position.set(12.5+.32*sin(time*1.7),19.05+.43*sin(time*3)+2.32*power+lift+hop,-3.68-2*power);
     book.rotation.set(.89+.048*cos(time*2)-.26*power,-.16,.045*sin(time*2.3),'YXZ');
     pages[0].rotation.z=-(pages[1].rotation.z=.15+.035*sin(time*3.7)+.21*power);
     runes.color.setHex(colors[2]).multiplyScalar(.64+.36*power);
     for(let i=0;i<3;i++){
       const {parent,gem,stone,halo}=orbs[i],a=time*.84+i*2*PI/3+PI/2;
-      parent.position.set(9.8*cos(a),32.2-3.85*sin(a)+.46*sin(time*2.8+i),
+      parent.position.set(9.8*cos(a),32.2-3.85*sin(a)+.46*sin(time*2.8+i)+lift+hop,
         2.4+5.23*sin(a)-power*4);
       stone.rotation.set(.17*sin(time*2+i),.29*cos(time+i),.54*sin(time*1.7+i));
       stone.scale.setScalar(1+.26*power);
@@ -3964,7 +4201,7 @@ function makeMage(slot=1){
   }
   function remove(){
     // Items use cached shared materials and geometry. The rig owns the rest.
-    held.clear();scene.remove(root);
+    held.clear();scene.remove(root);trail.remove();
     const materials=new Set();
     root.traverse(node=>{
       if(node.isMesh)node.geometry.dispose();
@@ -3999,6 +4236,10 @@ function makeFriend(id,name){
     pose.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*t;
     pose.pitch+=(p.pitch-pose.pitch)*t;
     pose.grounded=!!p.grounded;
+    pose.vx=p.vx;pose.vy=p.vy;pose.vz=p.vz;
+    pose.board=p.board;pose.boost=p.boost;
+    if(p.airJump&&!pose.airJump&&p.vy>0)burst(p.x,p.y+.2,p.z,p.board?0x5bfff2:0xc992ff,3);
+    pose.airJump=p.airJump;
     const speed=Math.min(8,Math.hypot(p.vx,p.vz));
     pose.steps+=dt*speed*1.78;
     pose.walking+=((pose.grounded&&speed>.65?1:0)-pose.walking)*Math.min(1,dt*11);
@@ -4014,7 +4255,7 @@ function makeFriend(id,name){
     if(!visible||dist>42)return;
     // A fallen teammate can still be found behind a ledge.
     if(!down&&cast(camera.position,line.normalize(),dist-.16,true))return;
-    mark.y=pose.y+(down?1.66:p.arcane?2.54:2.06);
+    mark.y=pose.y+(down?1.66:(p.arcane?2.54:2.06)+(p.board?.41:0));
     mark.project(camera);
     if(mark.z>1||mark.z<0||Math.abs(mark.x)>1||Math.abs(mark.y)>1)return;
     tag.hidden=false;
@@ -5351,7 +5592,7 @@ const peerLink=(()=>{
   let current=null;
   const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
   const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',chunk=12*1024;
-  const badLink='Не удалось соединиться напрямую. Обменяйтесь новыми кодами или попробуйте другую сеть.';
+  const badLink='Прямое соединение не установлено. Попробуйте другую сеть или сервер комнат.';
   const record=m=>m&&typeof m==='object'&&!Array.isArray(m);
   const clean=n=>typeof n==='string'?n.replace(/[\p{Cc}\p{Cf}]/gu,'').trim():'';
   const validName=n=>n&&[...n].length<=16;
@@ -5387,7 +5628,8 @@ const peerLink=(()=>{
     if(p.done)return;
     const {s,id}=p;dispose(p);
     if(s!==current)return;
-    if(reason)directStatus(reason);
+    if(!id&&s.host)directUI.failed(reason||badLink);
+    else if(reason)directStatus(reason);
     if(!s.host)close(s,reason?{t:'error',message:reason}:{t:'closed'});
     else if(id)announce(s,{t:'left',id});
   }
@@ -5506,7 +5748,8 @@ const peerLink=(()=>{
     let pc;
     try{pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]})}
     catch{try{pc=new RTCPeerConnection()}catch{fail('Браузер запретил прямое подключение.')}}
-    const p=s.pending={pc,s,id:0,queue:[],queued:0,parts:[],bytes:0};
+    const p=s.pending={pc,s,id:0,queue:[],queued:0,parts:[],bytes:0,stunError:false};
+    pc.onicecandidateerror=e=>{if(e.errorCode===701)p.stunError=true};
     s.links.add(p);
     pc.onconnectionstatechange=pc.oniceconnectionstatechange=()=>{
       const states=[pc.connectionState,pc.iceConnectionState];
@@ -5536,12 +5779,15 @@ const peerLink=(()=>{
       const done=p.finish=()=>{
         clearTimeout(timer);pc.onicegatheringstatechange=null;p.finish=null;resolve();
       };
-      const timer=setTimeout(done,3400);
+      const timer=setTimeout(done,9000);
       pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')done()};
     });
     if(p.done)return '';
     const sdp=pc.localDescription?.sdp;
     if(!sdp||!/^a=candidate:/m.test(sdp))throw new Error();
+    const publicRoute=/^a=candidate:.* typ (srflx|relay)\b/m.test(sdp);
+    if(!publicRoute&&p.stunError)p.notice='STUN недоступен. Из другой сети подключение может не пройти.';
+    else if(!publicRoute)p.notice='Браузер нашёл только адреса устройства. Из другой сети подключение может не пройти.';
     return sdp;
   }
   async function offer(){
@@ -5556,7 +5802,7 @@ const peerLink=(()=>{
     try{
       await p.pc.setRemoteDescription(desc);
       const sdp=await gather(p,await p.pc.createAnswer());
-      if(!p.done&&!p.id)p.timer=setTimeout(()=>lost(p,badLink),150000);
+      if(!p.done&&!p.id)p.timer=setTimeout(()=>lost(p,'Время ожидания вышло. Попроси ведущего прислать новую ссылку.'),150000);
       return sdp;
     }catch{if(p.done)return '';dispose(p);fail('Не удалось создать ответ. Проверь приглашение и доступ к сети.')}
   }
@@ -5566,10 +5812,11 @@ const peerLink=(()=>{
     const desc=description('answer',input);
     try{await p.pc.setRemoteDescription(desc)}
     catch{if(p.done)return false;fail('Не удалось принять ответ. Скопируй его целиком или создай новое приглашение.')}
-    if(!p.done&&!p.id)p.timer=setTimeout(()=>lost(p,badLink),25000);
+    if(!p.done&&!p.id)p.timer=setTimeout(()=>lost(p,'Ответ получен, но за 30 секунд соединиться не удалось. Попробуйте другую сеть или сервер комнат.'),30000);
     return !p.done;
   }
-  return {create:name=>socket(true,name),join:name=>socket(false,name),offer,answer,accept};
+  return {create:name=>socket(true,name),join:name=>socket(false,name),offer,answer,accept,
+    notice:()=>current?.pending?.notice||''};
 })();
 
 // A GitHub Pages site serves only the game. With no relay configured,
@@ -5586,15 +5833,37 @@ const directUI=(()=>{
   const box=$('directPanel'),address=$('directPayload'),copyButton=$('directCopy');
   const reply=$('directReply'),confirm=$('directConfirm'),renew=$('directRenew');
   const title=$('directStep'),help=$('directHelp');
-  let serial=0,invitation=directInvitation,kind='';
-  function encode(s){
-    const data=new TextEncoder().encode(s);
+  let serial=0,invitation=directInvitation,kind='',ticket='';
+  // Keep the entire SDP, including every candidate. A short invitation ID
+  // catches stale replies before they can invalidate a pending connection.
+  const compact='CompressionStream' in window&&'DecompressionStream' in window;
+  function encode(data){
     return btoa(String.fromCharCode(...data)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
   }
-  function decode(s){
+  async function pack(sdp,id){
+    if(!id)return encode(new TextEncoder().encode(sdp));
+    const stream=new Blob([sdp]).stream().pipeThrough(new CompressionStream('deflate'));
+    return 'WV2-'+id+'-'+encode(new Uint8Array(await new Response(stream).arrayBuffer()));
+  }
+  async function unpack(s){
     if(!/^[a-zA-Z0-9_-]{20,22000}$/.test(s))throw Error('Скопируй код целиком.');
-    try{return new TextDecoder().decode(Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0)))}
-    catch{throw Error('Не удалось прочитать код. Скопируй его ещё раз.')}
+    const id=s.match(/^WV2-([a-zA-Z0-9_-]{8})-/)?.[1]||'';
+    if(id&&!compact)throw Error('Для этого приглашения нужен свежий Chrome или Firefox.');
+    try{
+      const raw=id?s.slice(13):s;
+      const data=Uint8Array.from(atob(raw.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+      const text=new TextDecoder('utf-8',{fatal:true});
+      if(!id)return {sdp:text.decode(data),id};
+      const reader=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+      const bytes=new Uint8Array(65536);
+      let n=0;
+      while(true){
+        const {value,done}=await reader.read();if(done)break;
+        if(n+value.length>bytes.length){await reader.cancel();throw Error()}
+        bytes.set(value,n);n+=value.length;
+      }
+      return {id,sdp:text.decode(bytes.subarray(0,n))};
+    }catch{throw Error('Код обрезан или повреждён. Скопируй его целиком ещё раз.')}
   }
   function reset(){
     serial++;kind='';box.hidden=true;
@@ -5604,7 +5873,7 @@ const directUI=(()=>{
     $('partyCreate').textContent=invitation?'Принять приглашение':'Создать приглашение';
     $('partyDivider').hidden=$('partyCode').hidden=$('partyJoin').hidden=true;
     $('partyCreate').hidden=false;
-    $('directNote').textContent=(invitation?'Друг пригласил тебя в отряд. Отправь ему код ответа после подключения. ':
+    $('directNote').textContent=(invitation?'Прими приглашение, затем сразу отправь ведущему ответ. Держи вкладку открытой. ':
       'Создай ссылку и отправь её другу. У каждого игрока своя ссылка. ')+
       'Прямое соединение использует Google STUN. Обменивайся кодами только с друзьями, они могут содержать IP-адреса.';
   }
@@ -5616,32 +5885,47 @@ const directUI=(()=>{
     renew.hidden=next==='answer'||net.peers.size>=4;
     renew.textContent=next==='offer'?'Новая ссылка':'Пригласить ещё';
     copyButton.textContent=next==='offer'?'Копировать ссылку':'Копировать ответ';
-    help.textContent=next==='offer'?'Попроси друга открыть ссылку и прислать код ответа.':
-      next==='answer'?'Оставь вкладку открытой. Когда ведущий вставит твой ответ, ты появишься в лобби.':
+    help.textContent=next==='offer'?'Отправь ссылку другу. Вставь его ответ ниже в этой же вкладке. Не обновляй страницу.':
+      next==='answer'?'Сразу скопируй код и отправь его ведущему в личку. Оставь эту вкладку открытой до входа в отряд.':
       'Можно начинать игру или пригласить ещё одного друга.';
     if(net.peers.size>=4&&next==='ready')help.textContent='Все четыре мага на месте.';
     reply.value=address.value='';confirm.disabled=true;
   }
+  function failed(reason){
+    serial++;kind='expired';ticket='';
+    reply.value=address.value='';address.hidden=copyButton.hidden=$('directAccept').hidden=true;
+    title.textContent='Приглашение больше не действует';
+    help.textContent='Создай новую ссылку. Старый ответ не подойдёт.';
+    renew.hidden=renew.disabled=false;renew.textContent='Новая ссылка';
+    directStatus(reason);
+  }
   async function offer(){
     const token=++serial;
+    ticket=compact?encode(crypto.getRandomValues(new Uint8Array(6))):'';
     stage('offer');copyButton.disabled=renew.disabled=true;
     $('partyStatus').textContent='Готовим приглашение…';
     try{
       const data=await peerLink.offer();
+      if(token!==serial||!data)return;
+      const link=await pack(data,ticket);
       if(token!==serial)return;
-      address.value=location.origin+partyPath+'#invite='+encode(data);
-      copyButton.disabled=false;directStatus('');
-    }catch(e){if(token===serial)directStatus(e.message)}
+      address.value=location.origin+partyPath+'#invite='+link;
+      copyButton.disabled=false;directStatus(peerLink.notice());
+    }catch(e){if(token===serial)failed(e.message)}
     finally{if(token===serial)renew.disabled=false}
   }
   async function answer(){
     const token=++serial;
     $('partyForm').hidden=true;$('partyBack').hidden=false;stage('answer');copyButton.disabled=true;
     try{
-      const data=await peerLink.answer(decode(invitation));
+      const {id,sdp}=await unpack(invitation);
       if(token!==serial)return;
-      address.value='WV1-'+encode(data);copyButton.disabled=false;
-      directStatus('Скопируй ответ и отправь его в личном сообщении.');
+      const data=await peerLink.answer(sdp);
+      if(token!==serial||!data)return;
+      const code=await pack(data,id);
+      if(token!==serial)return;
+      address.value=(id?'':'WV1-')+code;copyButton.disabled=false;
+      directStatus(peerLink.notice());
     }catch(e){if(token===serial)roomFailed(e.message)}
   }
   function lobby(id,first,players){
@@ -5660,16 +5944,19 @@ const directUI=(()=>{
     }
   };
   address.onclick=()=>address.select();
-  reply.oninput=()=>{confirm.disabled=!reply.value.trim()};
+  reply.oninput=()=>{confirm.disabled=kind!=='offer'||!reply.value.trim()};
   reply.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();confirm.click()}};
   confirm.onclick=async()=>{
     if(kind!=='offer')return;
     const token=serial;
     try{
-      const value=reply.value.trim();
-      if(!value.startsWith('WV1-'))throw Error('Вставь код ответа друга, он начинается с WV1-.');
-      const sdp=decode(value.slice(4));
-      kind='linking';confirm.disabled=true;directStatus('Соединяемся…');
+      const value=reply.value.replace(/\s/g,'');
+      if(!/^WV[12]-/.test(value))throw Error('Вставь код ответа друга, он начинается с WV2- или WV1-.');
+      kind='checking';confirm.disabled=true;
+      const {id,sdp}=await unpack(value.startsWith('WV1-')?value.slice(4):value);
+      if(token!==serial)return;
+      if(id!==ticket)throw Error('Этот ответ от другой ссылки. Отправь другу текущее приглашение.');
+      kind='linking';directStatus('Ответ принят. Проверяем прямое соединение…');
       await peerLink.accept(sdp);
     }catch(e){
       if(token!==serial)return;
@@ -5677,7 +5964,7 @@ const directUI=(()=>{
     }
   };
   renew.onclick=offer;
-  return {reset,answer,lobby,get joining(){return !!invitation},
+  return {reset,answer,lobby,failed,get joining(){return !!invitation},
     clear(){invitation='';serial++;box.hidden=true;address.value=reply.value=''}};
 })();
 
@@ -5992,9 +6279,10 @@ function spawnBeside(p,id){
 }
 function resetBody(b,where){
   const [x,y,z]=where;
-  Object.assign(b,{x,y,z,hp:20,vx:0,vy:0,vz:0,down:false,help:false,helpTime:0,regen:0,
+  Object.assign(b,{x,y,z,hp:20,vx:0,vy:0,vz:0,down:false,help:false,helpTime:0,regen:0,board:false,boost:false,airJump:false,
     safe:2,healDelay:0,timers:{},castLock:0,stamp:net.clock,credit:4});
   if(b===player){
+    resetRide();
     peakY=y;hurtCooldown=2;regen=0;softLanding=false;pitch=-.235;
     clearMagic();healthBar();resetInput();
     refreshChunks(true);
@@ -6030,29 +6318,34 @@ function partyStart(){
   for(const e of net.peers.values())if(e.id!==1)welcomeGuest(e);
   mode='party';lock();
 }
+// Keep the pose packet at 15 fields. The low bit remains the ground flag.
+const movementFlags=b=>+!!b.grounded|(b.board?2:0)|(b.boost?4:0)|(b.airJump?8:0);
 function pose(){
   return [...xyz(player),rounded(yaw),rounded(pitch),rounded(player.vx),rounded(player.vy),rounded(player.vz),
-    +player.grounded,+arcane,formula,viewID,rounded(castPhase),+(mode==='play'&&keys.has('KeyH')),rounded(swing)];
+    movementFlags(player),+arcane,formula,viewID,rounded(castPhase),+(mode==='play'&&keys.has('KeyH')),rounded(swing)];
 }
 function bodyPose(b){
-  return [...xyz(b),b.yaw,b.pitch,b.vx,b.vy,b.vz,+b.grounded,+b.arcane,b.combo,b.item,b.cast,+b.help,b.swing||0];
+  return [...xyz(b),b.yaw,b.pitch,b.vx,b.vy,b.vz,movementFlags(b),+b.arcane,b.combo,b.item,b.cast,+b.help,b.swing||0];
 }
 function acceptPose(b,a,check){
   if(!Array.isArray(a)||a.length!==15||!a.slice(0,10).every(Number.isFinite)||!validCombo(a[10])||
     !Number.isFinite(a[12])||!validPos(a.slice(0,3))||a[1]<-3||a[1]>140)return;
   const [x,y,z,yaw,pitch,vx,vy,vz]=a;
+  const board=!!(a[8]&2),boost=board&&!!(a[8]&4);
+  const limit=board?boostSpeed+1:10;
   if(check){
     if(b.hp<=0)return;
     const dt=Math.max(0,net.clock-b.stamp);b.stamp=net.clock;
-    b.credit=Math.min(6,b.credit+dt*10);
+    b.credit=Math.min(6,b.credit+dt*limit);
     const dist=Math.hypot(x-b.x,z-b.z);
     if(dist>b.credit+.15||Math.abs(y-b.y)>6+dt*55){
       sendParty({k:'position',at:xyz(b)},b.slot);return;
     }
     b.credit=Math.max(0,b.credit-dist);
   }
-  Object.assign(b,{x,y,z,yaw:yaw%6.283185307,pitch:Math.max(-1.57,Math.min(1.57,pitch)),vx:Math.max(-9,Math.min(9,vx)),
-    vy:Math.max(-48,Math.min(10,vy)),vz:Math.max(-9,Math.min(9,vz)),grounded:!!a[8],arcane:!!a[9],
+  Object.assign(b,{x,y,z,yaw:yaw%6.283185307,pitch:Math.max(-1.57,Math.min(1.57,pitch)),vx:Math.max(-limit,Math.min(limit,vx)),
+    vy:Math.max(-48,Math.min(10,vy)),vz:Math.max(-limit,Math.min(limit,vz)),grounded:!!(a[8]&1),arcane:!!a[9],
+    board,boost,airJump:!!(a[8]&8),
     combo:a[10],item:itemOK(a[11])?a[11]:0,cast:Math.max(0,Math.min(1,a[12])),help:!!a[13],
     swing:Number.isFinite(a[14])?Math.max(0,Math.min(1,a[14])):0});
 }
@@ -6064,6 +6357,7 @@ function harm(b,n){
   if(b===player){hurtPlayer(n);return}
   if(!hosting()||b.hp<=0||b.safe>0)return;
   b.hp=Math.max(0,b.hp-n);b.safe=.65;b.regen=0;b.down=b.hp<=0;
+  if(b.down)b.board=b.boost=false;
 }
 function nearestDown(b){
   return partyBodies().find(p=>p!==b&&p.hp<=0&&distance(b,p)<3.15);
@@ -6234,7 +6528,7 @@ function readHost(d){
     else if(hp!==b.hp){
       if(hp<b.hp){
         $('hit').animate([{opacity:1},{opacity:0}],{duration:380});sound('hurt');
-        if(!hp)resetInput();
+      if(!hp){resetRide();resetInput()}
       }else if(!b.hp){brief('Ты снова в бою!');hurtCooldown=2}
     }
     const changed=b.hp!==hp;
@@ -6487,6 +6781,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyT'&&net.running){throwOne();return}
   if(e.code==='KeyX'){stow();return}
   if(e.code==='Tab'){openTome();return}
+  if(e.code==='KeyC'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();toggleBoard();return}
   if(e.code==='KeyV'){thirdPerson=!thirdPerson;armLength=5;aimCamera();return}
   if(e.code==='KeyG'){equipMagic(!arcane);chime(330);return}
   if(/^Key[QRF]$/.test(e.code)){addRune(e.code[3]);return}
@@ -6553,6 +6848,9 @@ function frame(now){
 const menuOrbs=[runes.Q.color,runes.R.color,runes.F.color];
 configure();resize();equipMagic(true);healthBar();refreshChunks(true);requestAnimationFrame(frame);
 if(directMode&&directInvitation)partyOpen();
+else if(directMode&&location.hash.startsWith('#invite=')){
+  partyOpen();partyUI.status('Ссылка неполная. Попроси ведущего прислать новую ссылку целиком.');
+}
 else if(!directMode&&inviteCode())partyOpen(inviteCode());
 else if(new URLSearchParams(location.search).has('left')){
   partyOpen();partyUI.status(new URLSearchParams(location.search).get('left').slice(0,100));
